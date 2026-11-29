@@ -7,6 +7,8 @@ use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use App\Models\OperatorAuthorization;
+use App\Models\RosterShift;
 
 class User extends Authenticatable
 {
@@ -22,6 +24,7 @@ class User extends Authenticatable
         'name',
         'email',
         'password',
+        'role',
     ];
 
     /**
@@ -45,5 +48,21 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
         ];
+    }
+    
+    /**
+     * Get the operator authorizations for the user.
+     */
+    public function authorizations()
+    {
+        return $this->hasMany(OperatorAuthorization::class);
+    }
+
+    /**
+     * Get the roster shifts for the user.
+     */
+    public function shifts()
+    {
+        return $this->hasMany(RosterShift::class);
     }
 }
