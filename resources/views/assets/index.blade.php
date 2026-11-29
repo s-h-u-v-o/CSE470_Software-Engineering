@@ -1,100 +1,95 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>BioMedOps - Asset Dashboard</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-</head>
-<body class="bg-gray-100 p-8">
-    <div class="max-w-4xl mx-auto">
-        <h1 class="text-3xl font-bold mb-6 text-gray-800">BioMedOps Asset Dashboard</h1>
+@extends('layouts.app')
 
-        <!-- Success/Error Messages -->
-        @if(session('success'))
-            <div class="bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded mb-4">
-                {{ session('success') }}
-            </div>
-        @endif
+@section('title', 'Asset Dashboard')
+@section('header', 'Asset Dashboard')
 
-        @if(session('error'))
-            <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-6">
-                <strong>Blocked by Service Layer:</strong> {{ session('error') }}
-            </div>
-        @endif
-
-        <!-- Asset Table -->
-        <div class="bg-white shadow-md rounded my-6">
-            <table class="min-w-full table-auto">
-                <thead class="bg-gray-800 text-white">
-                    <tr>
-                        <th class="px-4 py-2 text-left">Asset Name</th>
-                        <th class="px-4 py-2 text-left">Serial</th>
-                        <th class="px-4 py-2 text-left">Lifecycle State</th>
-                        <th class="px-4 py-2 text-left">Technical Readiness</th>
-                        <th class="px-4 py-2 text-left">Checklist Status</th>
-                        <th class="px-4 py-2 text-left">Actions</th>
-                    </tr>
-                </thead>
-                <tbody class="text-gray-700">
-                    @forelse($assets as $asset)
-                        <tr class="border-b hover:bg-gray-50">
-                            <td class="px-4 py-3">{{ $asset->name }}</td>
-                            <td class="px-4 py-3">{{ $asset->serial_number }}</td>
-                            <td class="px-4 py-3 font-semibold text-blue-600">
-                                {{ $asset->lifecycle_state }}
-                            </td>
-                            <td class="px-4 py-3">
-                                <span class="font-semibold {{ $asset->readiness['technically_ready'] ? 'text-green-700' : 'text-red-700' }}">
-                                    {{ str_replace('_', ' ', $asset->readiness['state']) }}
-                                </span>
-                                @if($asset->readiness['blocker'])
-                                    <div class="text-sm text-gray-600">{{ $asset->readiness['blocker'] }}</div>
-                                @endif
-                            </td>
-                            <td class="px-4 py-3">
-                                @if($asset->commissioningChecklists->isEmpty())
-                                    <span class="text-red-500 text-sm">No checklist items</span>
-                                @else
-                                    <span class="text-green-600 text-sm">{{ $asset->commissioningChecklists->count() }} items</span>
-                                @endif
-                            </td>
-                            <td class="px-4 py-3">
-                                <a href="{{ route('assets.show', $asset) }}" class="bg-gray-500 hover:bg-gray-700 text-white font-bold py-1 px-3 rounded text-sm mb-2 inline-block">
-                                    Manage Checklist
-                                </a>
-                                <!-- Buttons based on current state -->
-                                @if($asset->lifecycle_state === 'received_crated')
-                                    <form action="{{ route('assets.transition', $asset) }}" method="POST">
-                                        @csrf
-                                        <input type="hidden" name="state" value="installed">
-                                        <button class="bg-blue-500 hover:bg-blue-700 text-white font-bold py-1 px-3 rounded text-sm">Move to Installed</button>
-                                    </form>
-                                @elseif($asset->lifecycle_state === 'installed')
-                                    <form action="{{ route('assets.transition', $asset) }}" method="POST">
-                                        @csrf
-                                        <input type="hidden" name="state" value="commissioned">
-                                        <button class="bg-green-500 hover:bg-green-700 text-white font-bold py-1 px-3 rounded text-sm">Attempt Commission</button>
-                                    </form>
-                                @elseif($asset->lifecycle_state === 'commissioned')
-                                    <form action="{{ route('assets.transition', $asset) }}" method="POST">
-                                        @csrf
-                                        <input type="hidden" name="state" value="retired">
-                                        <button class="bg-red-500 hover:bg-red-700 text-white font-bold py-1 px-3 rounded text-sm">Retire Asset</button>
-                                    </form>
-                                @else
-                                    <span class="text-gray-400">No actions</span>
-                                @endif
-                            </td>
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="6" class="px-4 py-4 text-center text-gray-500">No assets found in the database.</td>
-                        </tr>
-                    @endforelse
-                </tbody>
-            </table>
-        </div>
+@section('content')
+<div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+    <div class="px-6 py-5 border-b border-slate-200 bg-slate-50 flex justify-between items-center">
+        <h3 class="text-lg font-semibold text-slate-800">All Equipment</h3>
+        <a href="{{ route('receiving.create') }}" class="bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium py-2 px-4 rounded-lg transition-colors shadow-sm">
+            + Receive New Asset
+        </a>
     </div>
-</body>
-</html>
+    <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+            <thead>
+                <tr class="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider">
+                    <th class="px-6 py-4 font-semibold">Asset Details</th>
+                    <th class="px-6 py-4 font-semibold">Lifecycle</th>
+                    <th class="px-6 py-4 font-semibold">Technical Readiness</th>
+                    <th class="px-6 py-4 font-semibold">Checklist</th>
+                    <th class="px-6 py-4 font-semibold text-right">Actions</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+                @forelse($assets as $asset)
+                <tr class="hover:bg-slate-50 transition-colors">
+                    <td class="px-6 py-4">
+                        <div class="font-medium text-slate-900">{{ $asset->name }}</div>
+                        <div class="text-sm text-slate-500">SN: {{ $asset->serial_number }}</div>
+                    </td>
+                    <td class="px-6 py-4">
+                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium capitalize
+                            @if($asset->lifecycle_state === 'received_crated') bg-slate-100 text-slate-800
+                            @elseif($asset->lifecycle_state === 'installed') bg-blue-100 text-blue-800
+                            @elseif($asset->lifecycle_state === 'commissioned') bg-emerald-100 text-emerald-800
+                            @else bg-rose-100 text-rose-800 @endif">
+                            {{ str_replace('_', ' ', $asset->lifecycle_state) }}
+                        </span>
+                    </td>
+                    <td class="px-6 py-4">
+                        @if($asset->readiness['state'] === 'technically_ready')
+                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800">Ready</span>
+                        @else
+                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800 capitalize">
+                                {{ str_replace('_', ' ', $asset->readiness['state']) }}
+                            </span>
+                            @if($asset->readiness['blocker'])
+                                <div class="text-xs text-amber-600 mt-1">{{ $asset->readiness['blocker'] }}</div>
+                            @endif
+                        @endif
+                    </td>
+                    <td class="px-6 py-4">
+                        @if($asset->commissioningChecklists->isEmpty())
+                            <span class="text-sm text-slate-400">No items</span>
+                        @else
+                            <span class="text-sm font-medium text-slate-700">{{ $asset->commissioningChecklists->count() }} items</span>
+                        @endif
+                    </td>
+                    <td class="px-6 py-4 text-right space-x-2">
+                        <a href="{{ route('assets.show', $asset) }}" class="text-sm font-medium text-teal-600 hover:text-teal-800 bg-teal-50 px-3 py-1.5 rounded-md transition-colors">Manage Checklist</a>
+                        
+                        @if($asset->lifecycle_state === 'received_crated')
+                            <form action="{{ route('assets.transition', $asset) }}" method="POST" class="inline">
+                                @csrf
+                                <input type="hidden" name="state" value="installed">
+                                <button class="text-sm font-medium text-blue-600 hover:text-blue-800 bg-blue-50 px-3 py-1.5 rounded-md transition-colors">Install</button>
+                            </form>
+                        @elseif($asset->lifecycle_state === 'installed')
+                            <form action="{{ route('assets.transition', $asset) }}" method="POST" class="inline">
+                                @csrf
+                                <input type="hidden" name="state" value="commissioned">
+                                <button class="text-sm font-medium text-emerald-600 hover:text-emerald-800 bg-emerald-50 px-3 py-1.5 rounded-md transition-colors">Commission</button>
+                            </form>
+                        @elseif($asset->lifecycle_state === 'commissioned')
+                            <form action="{{ route('assets.transition', $asset) }}" method="POST" class="inline" onsubmit="return confirm('Are you sure you want to retire this asset?');">
+                                @csrf
+                                <input type="hidden" name="state" value="retired">
+                                <button class="text-sm font-medium text-rose-600 hover:text-rose-800 bg-rose-50 px-3 py-1.5 rounded-md transition-colors">Retire</button>
+                            </form>
+                        @endif
+                    </td>
+                </tr>
+                @empty
+                <tr>
+                    <td colspan="5" class="px-6 py-10 text-center text-slate-500">
+                        No assets found. Receive your first asset to get started.
+                    </td>
+                </tr>
+                @endforelse
+            </tbody>
+        </table>
+    </div>
+</div>
+@endsection
