@@ -87,7 +87,7 @@
                             @endif
                         </td>
                         <td class="px-6 py-4 text-sm text-slate-600">
-                            {{ $ticket->assignedTo?->name ?? 'Unassigned' }}
+                            {{ $ticket->assignee?->name ?? 'Unassigned' }}
                         </td>
                         
                         <!-- BULLETPROOF SLA COLUMN -->
