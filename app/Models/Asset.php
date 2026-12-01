@@ -40,4 +40,9 @@ class Asset extends Model
     {
         return $this->hasMany(WarrantyTerm::class);
     }
+
+    public function correctiveActions()
+    {
+        return $this->hasMany(CorrectiveAction::class);
+    }
 }

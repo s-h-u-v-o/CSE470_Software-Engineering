@@ -5,6 +5,7 @@ use App\Http\Controllers\AssetController;
 use App\Http\Controllers\ReceivingController;
 use App\Http\Controllers\OperatorController;
 use App\Http\Controllers\TicketController;
+use App\Http\Controllers\CorrectiveActionController;
 
 // --- Redirects ---
 Route::get('/', function () {
@@ -24,6 +25,13 @@ Route::post('/receiving', [ReceivingController::class, 'store'])->name('receivin
 
 // --- Operator / Staffing Routes (F05) ---
 Route::get('/operators', [OperatorController::class, 'index'])->name('operators.index');
+
+// --- Corrective Actions (F23) ---
+Route::get('/corrective-actions', [CorrectiveActionController::class, 'index'])->name('corrective-actions.index');
+Route::post('/corrective-actions/scan', [CorrectiveActionController::class, 'scan'])->name('corrective-actions.scan');
+Route::post('/corrective-actions', [CorrectiveActionController::class, 'store'])->name('corrective-actions.store');
+Route::post('/corrective-actions/{correctiveAction}/start', [CorrectiveActionController::class, 'start'])->name('corrective-actions.start');
+Route::post('/corrective-actions/{correctiveAction}/complete', [CorrectiveActionController::class, 'complete'])->name('corrective-actions.complete');
 
 // --- Ticket Routes (F16, F18) ---
 Route::get('/tickets', [TicketController::class, 'index'])->name('tickets.index');

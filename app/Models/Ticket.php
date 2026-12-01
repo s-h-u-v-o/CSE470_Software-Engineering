@@ -41,4 +41,9 @@ class Ticket extends Model
     {
         return $this->hasMany(SlaPause::class)->orderBy('paused_at')->orderBy('id');
     }
+
+    public function correctiveActions()
+    {
+        return $this->belongsToMany(CorrectiveAction::class, 'corrective_action_tickets');
+    }
 }

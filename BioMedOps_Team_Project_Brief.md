@@ -283,10 +283,10 @@ Each rule needs positive and negative test cases and a message naming the releva
 | G6 | Required calibration/safety check overdue | Requires F24 detailed calibration/safety records; secondary |
 | G7 | Lifecycle says `commissioned` without a passed commissioning checklist | Core |
 | G8 | Active source records contradict each other: a retired asset has an open ticket or active hold; a work-state ticket has no assignee; a closed ticket has an unresolved SLA pause; or downtime events cannot be derived by the ledger | Core |
-| G9 | Repeated failures (N tickets on an asset within a configured window) have no corrective-action record | Requires F23 corrective-action workflow; secondary |
+| G9 | Repeated failures (configurable threshold; initial default 3 tickets on an asset within a rolling 90-day window, using `occurred_at`) have no corrective action covering the current ticket cohort | Requires F23 corrective-action workflow; enabled when F23 is delivered and tested |
 | G10 | Operator authorization is expired or invalid while the operator is rostered for the asset category | Core |
 
-**Important dependency rule:** F25 is the gap-detection framework, and the initial implementation activates G1, G3, G7 and G8. Add G2, G4, G5, G6, G9 and G10 only after their required modules are implemented and tested. Do not claim all G1–G10 are complete when their dependencies are absent.
+**Important dependency rule:** F25 is the gap-detection framework. G1, G3, G7 and G8 are the initial rules; G9 is enabled after the F23 corrective-action workflow is implemented and tested. Add G2, G4, G5, G6 and G10 only after their required modules are implemented and tested. Do not claim all G1–G10 are complete when their dependencies are absent.
 
 For every active code, the result names the exact records involved, the condition that failed and a suggested next review step. A missing record is not automatically evidence of a physical equipment discrepancy.
 
@@ -366,14 +366,14 @@ These are candidates for faculty approval. The professor may merge related items
 | F20 | Spare-parts requisition linked to ticket | Requisition links to ticket, moves it to `awaiting_parts`, receipt resumes work. |
 | F21 | Vendor service log and scorecard | Records vendor visits, response and resolution times. Scorecard computed from records only. No ranking claims from tiny samples. |
 | F22 | Repair closeout checklist and supervisor verification | Ticket cannot reach `verified` without checklist and a supervisor who is not the repairer. |
-| F23 | Recurring-failure corrective-action workflow | Repeated failures trigger a corrective-action record with owner and outcome. Raises G9 if absent. |
+| F23 | Recurring-failure corrective-action workflow | A supervisor reviews repeated-failure findings, creates an action linked to its triggering tickets, assigns an owner, and records the outcome on completion. G9 flags a cohort without a linked corrective action. Initial G9 threshold: 3 tickets per asset within 90 days; both values are configurable and are not clinically validated thresholds. |
 
 ### Compliance and audit: Member D
 
 | ID | Feature | Acceptance criterion |
 |---|---|---|
 | F24 | Calibration/safety-check records with certificate hash | Record stores readings, result, certificate sha256. Missing or altered file detected. |
-| F25 | Gap detection engine (staged G1-G10 rules) | Core G1, G3, G7 and G8 each fire on positive cases and stay silent on negative cases. G8 checks contradictory source records rather than a cached readiness value. G2, G4, G5, G6, G9 and G10 are enabled only after their dependencies are delivered. Messages name the records involved. |
+| F25 | Gap detection engine (staged G1-G10 rules) | G1, G3, G7 and G8 are initially enabled; G9 is enabled after F23 is delivered and tested. Every enabled rule fires on positive cases and stays silent on negative cases. G8 checks contradictory source records rather than a cached readiness value. G2, G4, G5, G6 and G10 are enabled only after their dependencies are delivered. Messages name the records involved. |
 | F26 | Audit trail viewer and chain verification | Authorized users inspect events. Verification reports the first broken link. |
 | F27 | Notifications with dedupe (optional) | In-app reminders for due or breached items. Repeats suppressed. |
 | F28 | Spreadsheet import wizard (optional) | Column mapping, preview, row-level errors, no duplicate or partial posting. |
@@ -384,7 +384,7 @@ These are candidates for faculty approval. The professor may merge related items
 **Secondary (11):** F04, F13, F14, F15, F19, F20, F21, F22, F23, F24, F26.
 **Optional (4):** F06, F07, F27, F28.
 
-The core gap detector must not claim G2, G4, G6 or G9 until its secondary dependencies exist. “Core” means the first implementation tier, not permission to skip its acceptance tests.
+The core gap detector must not claim G2, G4 or G6 until their dependencies exist. G9 is enabled only with the implemented and tested F23 workflow. “Core” means the first implementation tier, not permission to skip its acceptance tests.
 
 Stretch (not candidates): repair-versus-replace decision-support flag, department impact report. Only if all else is done.
 
