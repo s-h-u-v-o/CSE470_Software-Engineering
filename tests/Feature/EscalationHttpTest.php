@@ -1,0 +1,77 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Asset;
+use App\Models\AssetCategory;
+use App\Models\Ticket;
+use App\Models\TicketEscalation;
+use App\Models\User;
+use App\Support\Role;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Tests\TestCase;
+
+/** F17/F19 over HTTP: pages render, and the service rules still apply. */
+class EscalationHttpTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private Ticket $ticket;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Carbon::setTestNow('2026-01-01 08:00:00');
+        $category = AssetCategory::create(['name' => 'ECG']);
+        $asset = Asset::create(['asset_category_id' => $category->id, 'name' => 'ECG 07',
+            'serial_number' => 'ECG-ESC-7', 'lifecycle_state' => 'commissioned']);
+        $this->ticket = Ticket::create(['asset_id' => $asset->id, 'reported_by' => $this->user(Role::DEPARTMENT_USER)->id,
+            'state' => 'triaged', 'severity' => 'critical', 'description' => 'Lead fault',
+            'occurred_at' => now(), 'recorded_at' => now()]);
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
+    }
+
+    public function test_page_lists_claimable_tickets_and_engineer_can_claim(): void
+    {
+        $engineer = $this->user(Role::ENGINEER);
+
+        $this->get(route('escalations.index'))->assertOk()->assertSee('Claim queue')->assertSee('ECG 07');
+        $this->post(route('tickets.claim', $this->ticket), ['acting_user_id' => $engineer->id])->assertSessionHas('success');
+        $this->post(route('tickets.claim', $this->ticket), ['acting_user_id' => $this->user(Role::ENGINEER)->id])
+            ->assertSessionHas('error');
+
+        $this->assertSame($engineer->id, $this->ticket->fresh()->assigned_to);
+    }
+
+    public function test_sweep_needs_supervisor_and_escalation_can_be_acknowledged(): void
+    {
+        Carbon::setTestNow('2026-01-01 08:31:00');
+        $supervisor = $this->user(Role::SUPERVISOR);
+
+        $this->post(route('escalations.sweep'), ['acting_user_id' => $this->user(Role::ENGINEER)->id])->assertSessionHas('error');
+        $this->assertSame(0, TicketEscalation::count());
+
+        $this->post(route('escalations.sweep'), ['acting_user_id' => $supervisor->id])->assertSessionHas('success');
+        $escalation = TicketEscalation::sole();
+        $this->get(route('escalations.index'))->assertOk()->assertSee('31 / 30 min');
+
+        $this->post(route('escalations.acknowledge', $escalation), ['acting_user_id' => $supervisor->id, 'note' => 'On it'])
+            ->assertSessionHas('success');
+        $this->assertSame($supervisor->id, $escalation->fresh()->acknowledged_by);
+    }
+
+    private function user(string $role): User
+    {
+        $user = User::factory()->create();
+        $user->role = $role;
+        $user->save();
+
+        return $user;
+    }
+}
