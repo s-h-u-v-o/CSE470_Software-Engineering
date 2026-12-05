@@ -2,12 +2,15 @@
 
 namespace App\Services;
 
+use App\Exceptions\TicketClaimRejected;
 use App\Exceptions\TicketWorkflowException;
 use App\Models\Asset;
 use App\Models\Ticket;
 use App\Models\TicketEvent;
 use App\Models\User;
 use App\Support\Role;
+use Illuminate\Database\DetectsConcurrencyErrors;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -20,6 +23,8 @@ use Illuminate\Support\Facades\DB;
  */
 class TicketService
 {
+    use DetectsConcurrencyErrors;
+
     public const SEVERITIES = ['critical', 'major', 'minor'];
 
     public const WAITING_STATES = ['awaiting_parts', 'awaiting_vendor'];
@@ -40,8 +45,54 @@ class TicketService
         'closed' => [],
     ];
 
-    public function __construct(private SlaEngine $sla)
+    /** Retries for a lock conflict (MySQL deadlock / SQLite busy). Fallback only, per brief Section 14. */
+    private const CONCURRENCY_ATTEMPTS = 25;
+
+    public function __construct(private SlaEngine $sla, private AuditChainService $audit)
     {
+    }
+
+    /**
+     * F17: transactional ticket claim (brief Section 14).
+     *
+     * 1. begin transaction  2. lock the ticket row  3. re-check it is triaged and unassigned
+     * 4. set assignee and append the ticket event  5. append the audit entry (chain head locked last)
+     * 6. commit. Concurrent claimers wait on the row lock, then see the ticket is taken and are rejected.
+     *
+     * @throws TicketClaimRejected when someone else already holds the ticket or it is not claimable
+     */
+    public function claim(Ticket $ticket, User $engineer): Ticket
+    {
+        Role::require($engineer, 'claim tickets', Role::ENGINEER);
+
+        return $this->retryOnLockConflict(fn () => DB::transaction(function () use ($ticket, $engineer) {
+            $locked = $this->lock($ticket);
+
+            if ($locked->assigned_to !== null) {
+                throw new TicketClaimRejected($locked->assigned_to === $engineer->id
+                    ? "You have already claimed ticket #{$locked->id}."
+                    : "Ticket #{$locked->id} was already claimed by user #{$locked->assigned_to}.");
+            }
+            if ($locked->state !== 'triaged') {
+                throw new TicketClaimRejected(
+                    "Ticket #{$locked->id} is '{$locked->state}'; only triaged, unassigned tickets can be claimed."
+                );
+            }
+
+            $locked->assigned_to = $engineer->id;
+            $locked->state = 'assigned';
+            $locked->save();
+            $this->record($locked, $engineer, 'claimed', 'triaged', 'assigned', null, null, 'Claimed by engineer');
+            $this->audit->append('ticket.claimed', [
+                'ticket_id' => $locked->id,
+                'asset_id' => $locked->asset_id,
+                'engineer_id' => $engineer->id,
+                'from_state' => 'triaged',
+                'to_state' => 'assigned',
+            ], $engineer, $locked);
+
+            return $this->sync($ticket, $locked);
+        }));
     }
 
     /**
@@ -253,6 +304,25 @@ class TicketService
 
             return $this->sync($ticket, $locked);
         });
+    }
+
+    /**
+     * Re-run a whole top-level transaction after a lock conflict, with jittered backoff.
+     * Inside an outer transaction there is nothing safe to retry, so the error is rethrown.
+     */
+    private function retryOnLockConflict(callable $work): mixed
+    {
+        $outermost = DB::transactionLevel() === 0;
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                return $work();
+            } catch (QueryException $e) {
+                if (!$outermost || $attempt >= self::CONCURRENCY_ATTEMPTS || !$this->causedByConcurrencyError($e)) {
+                    throw $e;
+                }
+                usleep(random_int(5_000, 40_000));
+            }
+        }
     }
 
     private function lock(Ticket $ticket): Ticket

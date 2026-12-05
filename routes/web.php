@@ -39,3 +39,9 @@ Route::post('/tickets', [TicketController::class, 'store'])->name('tickets.store
 Route::get('/tickets/{ticket}', [TicketController::class, 'show'])->name('tickets.show');
 Route::post('/tickets/{ticket}/triage', [TicketController::class, 'triage'])->name('tickets.triage');
 Route::post('/tickets/{ticket}/reclassify', [TicketController::class, 'reclassify'])->name('tickets.reclassify');
+
+// --- Claims & Escalations (F17, F19) ---
+Route::get('/escalations', [App\Http\Controllers\EscalationController::class, 'index'])->name('escalations.index');
+Route::post('/escalations/sweep', [App\Http\Controllers\EscalationController::class, 'sweep'])->name('escalations.sweep');
+Route::post('/escalations/{escalation}/acknowledge', [App\Http\Controllers\EscalationController::class, 'acknowledge'])->name('escalations.acknowledge');
+Route::post('/tickets/{ticket}/claim', [App\Http\Controllers\EscalationController::class, 'claim'])->name('tickets.claim');
