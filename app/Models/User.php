@@ -65,4 +65,14 @@ class User extends Authenticatable
     {
         return $this->hasMany(RosterShift::class);
     }
+
+    public function ownedCorrectiveActions()
+    {
+        return $this->hasMany(CorrectiveAction::class, 'owner_id');
+    }
+
+    public function createdCorrectiveActions()
+    {
+        return $this->hasMany(CorrectiveAction::class, 'created_by');
+    }
 }

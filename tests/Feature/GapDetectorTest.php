@@ -41,12 +41,12 @@ class GapDetectorTest extends TestCase
 
     // ---- staging -------------------------------------------------------
 
-    public function test_only_core_codes_are_enabled_and_the_rest_report_their_dependency(): void
+    public function test_g9_is_enabled_and_the_remaining_codes_report_their_dependency(): void
     {
         $result = $this->detector->detect();
 
-        $this->assertEqualsCanonicalizing(['G1', 'G3', 'G7', 'G8'], $result['enabled']);
-        $this->assertEqualsCanonicalizing(['G2', 'G4', 'G5', 'G6', 'G9', 'G10'], array_keys($result['not_enabled']));
+        $this->assertEqualsCanonicalizing(['G1', 'G3', 'G7', 'G8', 'G9'], $result['enabled']);
+        $this->assertEqualsCanonicalizing(['G2', 'G4', 'G5', 'G6', 'G10'], array_keys($result['not_enabled']));
         $this->assertSame([], $result['findings']);
     }
 

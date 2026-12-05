@@ -30,6 +30,9 @@
                 <a href="{{ route('operators.index') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('operators.*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">
                     Staffing & Roster
                 </a>
+                <a href="{{ route('corrective-actions.index') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('corrective-actions.*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">
+                    Corrective Actions
+                </a>
             </nav>
             <div class="p-4 border-t border-slate-800 text-xs text-slate-500">
                 <p>Logged in as Admin (ID: 1)</p>

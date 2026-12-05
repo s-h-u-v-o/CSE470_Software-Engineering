@@ -11,6 +11,7 @@ use App\Models\WarrantyTerm;
 use App\Models\OperatorAuthorization;
 use App\Models\RosterShift;
 use App\Models\Ticket;
+use App\Support\Role;
 use Illuminate\Support\Facades\Hash;
 
 class DatabaseSeeder extends Seeder
@@ -19,7 +20,7 @@ class DatabaseSeeder extends Seeder
     {
         // 1. Create Users (with roles from Member C's migration)
         $admin = User::create(['name' => 'Admin User', 'email' => 'admin@biomedops.com', 'password' => Hash::make('password'), 'role' => 'admin']);
-        $engineer = User::create(['name' => 'Biomed Engineer', 'email' => 'engineer@biomedops.com', 'password' => Hash::make('password'), 'role' => 'engineer']);
+        $engineer = User::create(['name' => 'Biomed Engineer', 'email' => 'engineer@biomedops.com', 'password' => Hash::make('password'), 'role' => Role::ENGINEER]);
         $supervisor = User::create(['name' => 'Supervisor', 'email' => 'supervisor@biomedops.com', 'password' => Hash::make('password'), 'role' => 'supervisor']);
         $operator = User::create(['name' => 'X-Ray Operator', 'email' => 'operator@biomedops.com', 'password' => Hash::make('password'), 'role' => 'dept_user']);
         $unrosteredOperator = User::create(['name' => 'Unrostered Op', 'email' => 'unrostered@biomedops.com', 'password' => Hash::make('password'), 'role' => 'dept_user']);

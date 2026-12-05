@@ -8,6 +8,7 @@ use App\Services\Gaps\ContradictoryRecordsRule;
 use App\Services\Gaps\CrateTooLongRule;
 use App\Services\Gaps\GapFindingData;
 use App\Services\Gaps\GapRule;
+use App\Services\Gaps\RepeatedFailuresRule;
 use App\Services\Gaps\TicketUnassignedRule;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -15,9 +16,9 @@ use Illuminate\Support\Facades\DB;
 /**
  * F25: gap detection engine.
  *
- * Core rules run now: G1, G3, G7, G8. The remaining codes are enabled when the
- * feature they depend on is Done: add a GapRule class, register it here, and remove
- * the code from NOT_ENABLED.
+ * G1, G3, G7, G8, and G9 run now. Other codes are enabled when their dependency
+ * is delivered and tested: add a GapRule class, register it here, and remove the
+ * code from NOT_ENABLED.
  *
  * A finding names the records involved. It does not claim a physical fault.
  */
@@ -29,7 +30,6 @@ class GapDetector
         'G4' => 'needs F19 escalation chain',
         'G5' => 'needs F12 PM plans and due engine',
         'G6' => 'needs F24 calibration records',
-        'G9' => 'needs F23 corrective actions',
         'G10' => 'needs F05 operator authorizations and roster',
     ];
 
@@ -41,8 +41,9 @@ class GapDetector
         TicketUnassignedRule $g3,
         CommissionedWithoutChecklistRule $g7,
         ContradictoryRecordsRule $g8,
+        RepeatedFailuresRule $g9,
     ) {
-        $this->rules = [$g1, $g3, $g7, $g8];
+        $this->rules = [$g1, $g3, $g7, $g8, $g9];
     }
 
     /**
