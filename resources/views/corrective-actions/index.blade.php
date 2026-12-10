@@ -1,3 +1,4 @@
+<!-- resources/views/corrective-actions/index.blade.php -->
 @extends('layouts.app')
 
 @section('title', 'Corrective Actions')
@@ -5,142 +6,120 @@
 
 @section('content')
 <div class="space-y-8">
-    <div class="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-6 shadow-sm md:flex-row md:items-center md:justify-between">
-        <div>
-            <h2 class="text-lg font-semibold text-slate-900">Recurring-failure review</h2>
-            <p class="mt-1 text-sm text-slate-600">G9 uses ticket occurrence dates and the configured recurrence threshold. A finding indicates a record gap, not proof of a physical fault.</p>
+    <!-- G9 Findings Section -->
+    <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="px-6 py-5 border-b border-slate-200 bg-slate-50 flex justify-between items-center">
+            <div>
+                <h3 class="text-lg font-semibold text-slate-800">Open G9 findings</h3>
+                <p class="text-sm text-slate-500 mt-1">G9 flags repeated failures. A finding indicates a record gap, not proof of a physical fault.</p>
+            </div>
+            <form action="{{ route('corrective-actions.scan') }}" method="POST">
+                @csrf
+                <button type="submit" class="bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium py-2 px-4 rounded-lg shadow-sm">Run Gap Scan</button>
+            </form>
         </div>
-        <form method="POST" action="{{ route('corrective-actions.scan') }}">
-            @csrf
-            <button type="submit" class="rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800">Run gap scan</button>
-        </form>
+        <div class="divide-y divide-slate-100">
+            @forelse($findings as $finding)
+                <div class="p-6">
+                    <p class="text-slate-800 font-medium">{{ $finding->message }}</p>
+                    <p class="text-sm text-slate-500 mt-1">Tickets: {{ collect($finding->records['ticket_ids'] ?? [])->map(fn($id) => '#'.$id)->join(', ') }}</p>
+                    <p class="text-sm text-slate-500 mt-1">{{ $finding->next_step }}</p>
+
+                    @if($supervisors->isNotEmpty() && $engineers->isNotEmpty())
+                        <form action="{{ route('corrective-actions.store') }}" method="POST" class="mt-4 bg-slate-50 p-4 rounded-lg border border-slate-200">
+                            @csrf
+                            <input type="hidden" name="finding_id" value="{{ $finding->id }}">
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-sm font-medium text-slate-700 mb-1">Acting Supervisor</label>
+                                    <select name="acting_user_id" required class="w-full rounded-lg border-slate-300 shadow-sm">
+                                        @foreach($supervisors as $sup)
+                                            <option value="{{ $sup->id }}">{{ $sup->name }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-slate-700 mb-1">Assign Engineer</label>
+                                    <select name="owner_id" required class="w-full rounded-lg border-slate-300 shadow-sm">
+                                        @foreach($engineers as $eng)
+                                            <option value="{{ $eng->id }}">{{ $eng->name }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="md:col-span-2">
+                                    <label class="block text-sm font-medium text-slate-700 mb-1">Problem Statement</label>
+                                    <input type="text" name="problem_statement" required class="w-full rounded-lg border-slate-300 shadow-sm" value="{{ old('problem_statement') }}">
+                                </div>
+                                <div class="md:col-span-2">
+                                    <label class="block text-sm font-medium text-slate-700 mb-1">Suspected Root Cause (Optional)</label>
+                                    <input type="text" name="root_cause" class="w-full rounded-lg border-slate-300 shadow-sm" value="{{ old('root_cause') }}">
+                                </div>
+                                <div class="md:col-span-2">
+                                    <label class="block text-sm font-medium text-slate-700 mb-1">Planned Response</label>
+                                    <input type="text" name="planned_response" required class="w-full rounded-lg border-slate-300 shadow-sm" value="{{ old('planned_response') }}">
+                                </div>
+                            </div>
+                            <div class="mt-4 flex justify-end">
+                                <button type="submit" class="bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium py-2 px-4 rounded-lg">Create and assign corrective action</button>
+                            </div>
+                        </form>
+                    @else
+                        <p class="text-sm text-rose-600 mt-2">Add at least one supervisor and one engineer to create an action.</p>
+                    @endif
+                </div>
+            @empty
+                <div class="p-6 text-center text-slate-500">No open G9 findings. Run a scan to check for repeated failures.</div>
+            @endforelse
+        </div>
     </div>
 
-    @if($errors->any())
-        <div class="rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
-            <p class="font-semibold">Please review the following:</p>
-            <ul class="mt-2 list-inside list-disc">
-                @foreach($errors->all() as $error)
-                    <li>{{ $error }}</li>
-                @endforeach
-            </ul>
+    <!-- Existing Corrective Actions -->
+    <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="px-6 py-5 border-b border-slate-200 bg-slate-50">
+            <h3 class="text-lg font-semibold text-slate-800">Corrective Action Records</h3>
         </div>
-    @endif
-
-    <section class="space-y-4">
-        <h2 class="text-lg font-semibold text-slate-900">Open G9 findings</h2>
-        @forelse($findings as $finding)
-            <article class="rounded-xl border border-amber-200 bg-white p-6 shadow-sm">
-                <p class="font-medium text-slate-900">{{ $finding->message }}</p>
-                <p class="mt-2 text-sm text-slate-600">Ticket records: {{ collect($finding->records['ticket_ids'] ?? [])->map(fn ($id) => '#'.$id)->join(', ') }}</p>
-                <p class="mt-2 text-sm text-slate-600">{{ $finding->next_step }}</p>
-                @if($supervisors->isNotEmpty() && $engineers->isNotEmpty())
-                    <form method="POST" action="{{ route('corrective-actions.store') }}" class="mt-5 grid gap-4 md:grid-cols-2">
-                        @csrf
-                        <input type="hidden" name="finding_id" value="{{ $finding->id }}">
-                        <label class="text-sm font-medium text-slate-700">
-                            Acting supervisor
-                            <select name="acting_user_id" required class="mt-1 block w-full rounded-lg border-slate-300">
-                                @foreach($supervisors as $supervisor)
-                                    <option value="{{ $supervisor->id }}">{{ $supervisor->name }}</option>
-                                @endforeach
-                            </select>
-                        </label>
-                        <label class="text-sm font-medium text-slate-700">
-                            Assigned biomedical engineer
-                            <select name="owner_id" required class="mt-1 block w-full rounded-lg border-slate-300">
-                                @foreach($engineers as $engineer)
-                                    <option value="{{ $engineer->id }}">{{ $engineer->name }}</option>
-                                @endforeach
-                            </select>
-                        </label>
-                        <label class="text-sm font-medium text-slate-700 md:col-span-2">
-                            Problem statement
-                            <textarea name="problem_statement" required minlength="5" maxlength="5000" rows="2" class="mt-1 block w-full rounded-lg border-slate-300">{{ old('problem_statement') }}</textarea>
-                        </label>
-                        <label class="text-sm font-medium text-slate-700 md:col-span-2">
-                            Suspected root cause (optional)
-                            <textarea name="root_cause" maxlength="5000" rows="2" class="mt-1 block w-full rounded-lg border-slate-300">{{ old('root_cause') }}</textarea>
-                        </label>
-                        <label class="text-sm font-medium text-slate-700 md:col-span-2">
-                            Planned response
-                            <textarea name="planned_response" required minlength="5" maxlength="5000" rows="2" class="mt-1 block w-full rounded-lg border-slate-300">{{ old('planned_response') }}</textarea>
-                        </label>
-                        <div class="md:col-span-2">
-                            <button type="submit" class="rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800">Create and assign corrective action</button>
+        <div class="divide-y divide-slate-100">
+            @forelse($actions as $action)
+                <div class="p-6">
+                    <div class="flex justify-between items-start">
+                        <div>
+                            <h4 class="text-lg font-semibold text-slate-800">Action #{{ $action->id }} — {{ $action->asset->name }}</h4>
+                            <p class="text-sm text-slate-500">Owner: {{ $action->owner->name }} · Created by: {{ $action->creator->name }}</p>
                         </div>
-                    </form>
-                @else
-                    <p class="mt-4 text-sm text-amber-800">Add at least one supervisor and one biomedical engineer to create an action.</p>
-                @endif
-            </article>
-        @empty
-            <p class="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">No open G9 findings. Run a scan to check for repeated failures.</p>
-        @endforelse
-    </section>
-
-    <section class="space-y-4">
-        <h2 class="text-lg font-semibold text-slate-900">Corrective-action records</h2>
-        @forelse($actions as $action)
-            <article class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-                <div class="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                        <h3 class="font-semibold text-slate-900">Action #{{ $action->id }} — {{ $action->asset->name }}</h3>
-                        <p class="mt-1 text-sm text-slate-600">Owner: {{ $action->owner->name }} · Created by: {{ $action->creator->name }}</p>
+                        <span class="px-3 py-1 rounded-full text-xs font-medium capitalize {{ $action->status === 'open' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800' }}">{{ str_replace('_', ' ', $action->status) }}</span>
                     </div>
-                    <span class="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium uppercase text-slate-700">{{ str_replace('_', ' ', $action->status) }}</span>
+                    <div class="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+                        <div><span class="font-medium text-slate-700">Problem:</span> {{ $action->problem_statement }}</div>
+                        <div><span class="font-medium text-slate-700">Planned Response:</span> {{ $action->planned_response }}</div>
+                        @if($action->root_cause)<div><span class="font-medium text-slate-700">Root Cause:</span> {{ $action->root_cause }}</div>@endif
+                        @if($action->outcome)<div><span class="font-medium text-slate-700">Outcome:</span> {{ $action->outcome }}</div>@endif
+                        <div class="md:col-span-2"><span class="font-medium text-slate-700">Linked Tickets:</span> {{ $action->tickets->map(fn($t) => '#'.$t->id)->join(', ') }}</div>
+                    </div>
+                    <div class="mt-4 pt-4 border-t border-slate-100 flex space-x-4">
+                        @if($action->status === \App\Models\CorrectiveAction::STATUS_OPEN)
+                            <form action="{{ route('corrective-actions.start', $action) }}" method="POST" class="flex items-center space-x-2">
+                                @csrf
+                                <select name="acting_user_id" class="rounded-lg border-slate-300 text-sm">
+                                    @foreach($supervisors as $sup)<option value="{{ $sup->id }}">{{ $sup->name }} (Supervisor)</option>@endforeach
+                                </select>
+                                <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium py-1.5 px-3 rounded-lg">Start Work</button>
+                            </form>
+                        @elseif($action->status === \App\Models\CorrectiveAction::STATUS_IN_PROGRESS)
+                            <form action="{{ route('corrective-actions.complete', $action) }}" method="POST" class="flex items-center space-x-2 w-full">
+                                @csrf
+                                <select name="acting_user_id" class="rounded-lg border-slate-300 text-sm">
+                                    @foreach($supervisors as $sup)<option value="{{ $sup->id }}">{{ $sup->name }} (Supervisor)</option>@endforeach
+                                </select>
+                                <input type="text" name="outcome" required placeholder="Outcome (required)" class="flex-1 rounded-lg border-slate-300 text-sm">
+                                <button type="submit" class="bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium py-1.5 px-3 rounded-lg">Complete</button>
+                            </form>
+                        @endif
+                    </div>
                 </div>
-                <dl class="mt-4 grid gap-3 text-sm md:grid-cols-2">
-                    <div><dt class="font-medium text-slate-700">Problem</dt><dd class="mt-1 text-slate-600">{{ $action->problem_statement }}</dd></div>
-                    <div><dt class="font-medium text-slate-700">Planned response</dt><dd class="mt-1 text-slate-600">{{ $action->planned_response }}</dd></div>
-                    @if($action->root_cause)
-                        <div><dt class="font-medium text-slate-700">Root cause</dt><dd class="mt-1 text-slate-600">{{ $action->root_cause }}</dd></div>
-                    @endif
-                    @if($action->outcome)
-                        <div><dt class="font-medium text-slate-700">Outcome</dt><dd class="mt-1 text-slate-600">{{ $action->outcome }}</dd></div>
-                    @endif
-                </dl>
-                <p class="mt-4 text-sm text-slate-600">Linked tickets: {{ $action->tickets->map(fn ($ticket) => '#'.$ticket->id)->join(', ') }}</p>
-
-                @if($action->status === \App\Models\CorrectiveAction::STATUS_OPEN)
-                    <form method="POST" action="{{ route('corrective-actions.start', $action) }}" class="mt-4 flex flex-wrap items-end gap-3">
-                        @csrf
-                        <label class="text-sm font-medium text-slate-700">
-                            Acting user
-                            <select name="acting_user_id" required class="mt-1 block rounded-lg border-slate-300">
-                                <option value="{{ $action->owner_id }}">{{ $action->owner->name }}</option>
-                                @foreach($supervisors as $supervisor)
-                                    <option value="{{ $supervisor->id }}">{{ $supervisor->name }} (supervisor)</option>
-                                @endforeach
-                            </select>
-                        </label>
-                        <button type="submit" class="rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800">Start work</button>
-                    </form>
-                @elseif($action->status === \App\Models\CorrectiveAction::STATUS_IN_PROGRESS)
-                    <form method="POST" action="{{ route('corrective-actions.complete', $action) }}" class="mt-4 grid gap-3 md:grid-cols-2">
-                        @csrf
-                        <label class="text-sm font-medium text-slate-700">
-                            Acting user
-                            <select name="acting_user_id" required class="mt-1 block w-full rounded-lg border-slate-300">
-                                <option value="{{ $action->owner_id }}">{{ $action->owner->name }}</option>
-                                @foreach($supervisors as $supervisor)
-                                    <option value="{{ $supervisor->id }}">{{ $supervisor->name }} (supervisor)</option>
-                                @endforeach
-                            </select>
-                        </label>
-                        <label class="text-sm font-medium text-slate-700">
-                            Outcome (required)
-                            <input name="outcome" required minlength="3" maxlength="5000" class="mt-1 block w-full rounded-lg border-slate-300">
-                        </label>
-                        <div class="md:col-span-2">
-                            <button type="submit" class="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800">Complete action</button>
-                        </div>
-                    </form>
-                @endif
-            </article>
-        @empty
-            <p class="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">No corrective actions have been recorded.</p>
-        @endforelse
-    </section>
+            @empty
+                <div class="p-6 text-center text-slate-500">No corrective actions have been recorded.</div>
+            @endforelse
+        </div>
+    </div>
 </div>
 @endsection
