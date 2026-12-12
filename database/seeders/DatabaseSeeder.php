@@ -2,19 +2,6 @@
 
 namespace Database\Seeders;
 
-<<<<<<< HEAD
-use Illuminate\Database\Seeder;
-use App\Models\User;
-use App\Models\AssetCategory;
-use App\Models\Asset;
-use App\Models\CommissioningChecklist;
-use App\Models\WarrantyTerm;
-use App\Models\OperatorAuthorization;
-use App\Models\RosterShift;
-use App\Models\Ticket;
-use App\Support\Role;
-use Illuminate\Support\Facades\Hash;
-=======
 use App\Models\Asset;
 use App\Models\AssetCategory;
 use App\Models\CommissioningChecklist;
@@ -28,7 +15,6 @@ use App\Support\Role;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
->>>>>>> 50691a4 (feat: add staffing readiness and availability reporting (F09, F11))
 
 class DatabaseSeeder extends Seeder
 {
@@ -54,11 +40,7 @@ class DatabaseSeeder extends Seeder
         // Asset 2: Commissioned but has a CRITICAL blocking ticket
         $asset2 = Asset::create(['asset_category_id' => $ultrasound->id, 'name' => 'Ultrasound 02', 'serial_number' => 'SN-US-002', 'lifecycle_state' => 'commissioned']);
         CommissioningChecklist::create(['asset_id' => $asset2->id, 'item_name' => 'Site Readiness', 'is_mandatory' => true, 'is_passed' => true, 'checked_by' => $engineer->id]);
-<<<<<<< HEAD
-        
-=======
 
->>>>>>> 50691a4 (feat: add staffing readiness and availability reporting (F09, F11))
         Ticket::create([
             'asset_id' => $asset2->id, 'reported_by' => $operator->id, 'state' => 'reported',
             'severity' => 'critical', 'description' => 'Screen is flickering and shutting down.',
@@ -67,11 +49,7 @@ class DatabaseSeeder extends Seeder
 
         // Asset 3: Uncommissioned (Should trigger Gap Rule G2: Wasting warranty)
         $asset3 = Asset::create(['asset_category_id' => $ecg->id, 'name' => 'ECG Machine 03', 'serial_number' => 'SN-ECG-003', 'lifecycle_state' => 'received_crated']);
-<<<<<<< HEAD
-        
-=======
 
->>>>>>> 50691a4 (feat: add staffing readiness and availability reporting (F09, F11))
         WarrantyTerm::create([
             'asset_id' => $asset3->id, 'provider_name' => 'GE Healthcare', 'term_type' => 'warranty',
             'start_date' => now()->subMonth(), 'end_date' => now()->addMonths(11), // Active warranty!
@@ -81,26 +59,17 @@ class DatabaseSeeder extends Seeder
         $asset4 = Asset::create(['asset_category_id' => $xray->id, 'name' => 'Portable X-Ray 04', 'serial_number' => 'SN-XR-004', 'lifecycle_state' => 'installed']);
         CommissioningChecklist::create(['asset_id' => $asset4->id, 'item_name' => 'Electrical Safety', 'is_mandatory' => true, 'is_passed' => false, 'checked_by' => $engineer->id]);
 
-<<<<<<< HEAD
-=======
         // Asset 5: Technically ready but unstaffed. The Ultrasound operator is
         // authorized but has no roster shift, so F09 shows the staffing blocker.
         $asset5 = Asset::create(['asset_category_id' => $ultrasound->id, 'name' => 'Portable Ultrasound 05', 'serial_number' => 'SN-US-005', 'lifecycle_state' => 'commissioned']);
         CommissioningChecklist::create(['asset_id' => $asset5->id, 'item_name' => 'Site Readiness', 'is_mandatory' => true, 'is_passed' => true, 'checked_by' => $engineer->id]);
 
->>>>>>> 50691a4 (feat: add staffing readiness and availability reporting (F09, F11))
         // 4. Setup Staffing & Roster (F05)
         // Operator is authorized and rostered for X-Ray
         OperatorAuthorization::create([
             'user_id' => $operator->id, 'asset_category_id' => $xray->id,
             'valid_from' => now()->subMonths(6), 'valid_to' => now()->addMonths(6),
         ]);
-<<<<<<< HEAD
-        RosterShift::create([
-            'user_id' => $operator->id, 'start_time' => now()->subHours(2), 'end_time' => now()->addHours(6),
-        ]);
-
-=======
 
         // Keep the current shift valid while also covering today's full schedule.
         $currentShiftStart = now()->subHours(2)->min(now()->copy()->startOfDay()->setTime(8, 0));
@@ -119,16 +88,12 @@ class DatabaseSeeder extends Seeder
             ]);
         }
 
->>>>>>> 50691a4 (feat: add staffing readiness and availability reporting (F09, F11))
         // Unrostered operator is authorized for Ultrasound, but has NO shift
         OperatorAuthorization::create([
             'user_id' => $unrosteredOperator->id, 'asset_category_id' => $ultrasound->id,
             'valid_from' => now()->subMonths(1), 'valid_to' => now()->addMonths(11),
         ]);
 
-<<<<<<< HEAD
-        // 5. Add an expiring warranty to asset 1
-=======
         // 5. Event history so F10/F11 have an operational and downtime record.
         $commissionedAt = now()->subMonths(2)->startOfDay();
         foreach ([$asset1, $asset2, $asset5] as $asset) {
@@ -192,7 +157,6 @@ class DatabaseSeeder extends Seeder
         ]);
 
         // 6. Add an expiring warranty to asset 1
->>>>>>> 50691a4 (feat: add staffing readiness and availability reporting (F09, F11))
         WarrantyTerm::create([
             'asset_id' => $asset1->id, 'provider_name' => 'Siemens', 'term_type' => 'amc',
             'start_date' => now()->subYear(), 'end_date' => now()->addDays(15), // Expiring in 15 days
