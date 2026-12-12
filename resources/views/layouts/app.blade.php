@@ -18,6 +18,11 @@
             </div>
             <nav class="flex-1 px-4 py-6 space-y-2">
                 <a href="{{ route('assets.index') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('assets.*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">Asset Dashboard</a>
+<<<<<<< HEAD
+=======
+                <a href="{{ route('readiness.dashboard') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('readiness.*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">Service Readiness</a>
+                <a href="{{ route('reports.availability') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('reports.availability') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">Availability Report</a>
+>>>>>>> 50691a4 (feat: add staffing readiness and availability reporting (F09, F11))
                 <a href="{{ route('tickets.index') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('tickets.*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">Maintenance Tickets</a>
                 <a href="{{ route('receiving.create') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('receiving.*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">Receive Equipment</a>
                 <a href="{{ route('operators.index') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('operators.*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">Staffing & Roster</a>
