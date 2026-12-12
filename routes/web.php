@@ -1,13 +1,5 @@
 <?php
 
-<<<<<<< HEAD
-use Illuminate\Support\Facades\Route;
-use App\Http\Controllers\AssetController;
-use App\Http\Controllers\ReceivingController;
-use App\Http\Controllers\OperatorController;
-use App\Http\Controllers\TicketController;
-use App\Http\Controllers\CorrectiveActionController;
-=======
 use App\Http\Controllers\AssetController;
 use App\Http\Controllers\CorrectiveActionController;
 use App\Http\Controllers\EscalationController;
@@ -17,7 +9,6 @@ use App\Http\Controllers\ReceivingController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\TicketController;
 use Illuminate\Support\Facades\Route;
->>>>>>> 50691a4 (feat: add staffing readiness and availability reporting (F09, F11))
 
 // --- Redirects ---
 Route::get('/', function () {
@@ -35,17 +26,12 @@ Route::post('/assets/{asset}/checklist/{checklist}/toggle', [AssetController::cl
 Route::get('/receiving/create', [ReceivingController::class, 'create'])->name('receiving.create');
 Route::post('/receiving', [ReceivingController::class, 'store'])->name('receiving.store');
 
-<<<<<<< HEAD
-// --- Operator / Staffing Routes (F05) ---
-Route::get('/operators', [OperatorController::class, 'index'])->name('operators.index');
-=======
 // --- Operator / Staffing Routes (F05, F09) ---
 Route::get('/operators', [OperatorController::class, 'index'])->name('operators.index');
 Route::get('/readiness', [ReadinessController::class, 'index'])->name('readiness.dashboard');
 
 // --- Availability Report (F11) ---
 Route::get('/reports/availability', [ReportController::class, 'availability'])->name('reports.availability');
->>>>>>> 50691a4 (feat: add staffing readiness and availability reporting (F09, F11))
 
 // --- Corrective Actions (F23) ---
 Route::get('/corrective-actions', [CorrectiveActionController::class, 'index'])->name('corrective-actions.index');
@@ -62,14 +48,7 @@ Route::post('/tickets/{ticket}/triage', [TicketController::class, 'triage'])->na
 Route::post('/tickets/{ticket}/reclassify', [TicketController::class, 'reclassify'])->name('tickets.reclassify');
 
 // --- Claims & Escalations (F17, F19) ---
-<<<<<<< HEAD
-Route::get('/escalations', [App\Http\Controllers\EscalationController::class, 'index'])->name('escalations.index');
-Route::post('/escalations/sweep', [App\Http\Controllers\EscalationController::class, 'sweep'])->name('escalations.sweep');
-Route::post('/escalations/{escalation}/acknowledge', [App\Http\Controllers\EscalationController::class, 'acknowledge'])->name('escalations.acknowledge');
-Route::post('/tickets/{ticket}/claim', [App\Http\Controllers\EscalationController::class, 'claim'])->name('tickets.claim');
-=======
 Route::get('/escalations', [EscalationController::class, 'index'])->name('escalations.index');
 Route::post('/escalations/sweep', [EscalationController::class, 'sweep'])->name('escalations.sweep');
 Route::post('/escalations/{escalation}/acknowledge', [EscalationController::class, 'acknowledge'])->name('escalations.acknowledge');
 Route::post('/tickets/{ticket}/claim', [EscalationController::class, 'claim'])->name('tickets.claim');
->>>>>>> 50691a4 (feat: add staffing readiness and availability reporting (F09, F11))
