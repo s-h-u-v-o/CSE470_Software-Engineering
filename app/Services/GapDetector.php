@@ -8,6 +8,7 @@ use App\Services\Gaps\ContradictoryRecordsRule;
 use App\Services\Gaps\CrateTooLongRule;
 use App\Services\Gaps\GapFindingData;
 use App\Services\Gaps\GapRule;
+use App\Services\Gaps\PmOverdueWithoutDeferralRule;
 use App\Services\Gaps\RepeatedFailuresRule;
 use App\Services\Gaps\TicketUnassignedRule;
 use Illuminate\Support\Carbon;
@@ -16,7 +17,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * F25: gap detection engine.
  *
- * G1, G3, G7, G8, and G9 run now. Other codes are enabled when their dependency
+ * G1, G3, G5, G7, G8, and G9 run now. Other codes are enabled when their dependency
  * is delivered and tested: add a GapRule class, register it here, and remove the
  * code from NOT_ENABLED.
  *
@@ -28,7 +29,6 @@ class GapDetector
     public const NOT_ENABLED = [
         'G2' => 'needs F04 warranty/AMC tracker',
         'G4' => 'needs F19 escalation chain',
-        'G5' => 'needs F12 PM plans and due engine',
         'G6' => 'needs F24 calibration records',
         'G10' => 'needs F05 operator authorizations and roster',
     ];
@@ -39,11 +39,12 @@ class GapDetector
     public function __construct(
         CrateTooLongRule $g1,
         TicketUnassignedRule $g3,
+        PmOverdueWithoutDeferralRule $g5,
         CommissionedWithoutChecklistRule $g7,
         ContradictoryRecordsRule $g8,
         RepeatedFailuresRule $g9,
     ) {
-        $this->rules = [$g1, $g3, $g7, $g8, $g9];
+        $this->rules = [$g1, $g3, $g5, $g7, $g8, $g9];
     }
 
     /**

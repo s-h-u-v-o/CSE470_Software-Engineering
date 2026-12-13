@@ -4,13 +4,21 @@ namespace Database\Seeders;
 
 use App\Models\Asset;
 use App\Models\AssetCategory;
+use App\Models\CalibrationRecord;
 use App\Models\CommissioningChecklist;
+use App\Models\GapFinding;
 use App\Models\OperatorAuthorization;
+use App\Models\PmPlan;
 use App\Models\RosterShift;
 use App\Models\StatusEvent;
 use App\Models\Ticket;
 use App\Models\User;
 use App\Models\WarrantyTerm;
+use App\Services\CorrectiveActionService;
+use App\Services\EscalationService;
+use App\Services\GapDetector;
+use App\Services\PmDeferralService;
+use App\Services\PmService;
 use App\Support\Role;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
@@ -21,11 +29,11 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
         // 1. Create Users (with roles from Member C's migration)
-        $admin = User::create(['name' => 'Admin User', 'email' => 'admin@biomedops.com', 'password' => Hash::make('password'), 'role' => 'admin']);
+        $admin = User::create(['name' => 'Admin User', 'email' => 'admin@biomedops.com', 'password' => Hash::make('password'), 'role' => Role::ADMINISTRATOR]);
         $engineer = User::create(['name' => 'Biomed Engineer', 'email' => 'engineer@biomedops.com', 'password' => Hash::make('password'), 'role' => Role::ENGINEER]);
-        $supervisor = User::create(['name' => 'Supervisor', 'email' => 'supervisor@biomedops.com', 'password' => Hash::make('password'), 'role' => 'supervisor']);
-        $operator = User::create(['name' => 'X-Ray Operator', 'email' => 'operator@biomedops.com', 'password' => Hash::make('password'), 'role' => 'dept_user']);
-        $unrosteredOperator = User::create(['name' => 'Unrostered Op', 'email' => 'unrostered@biomedops.com', 'password' => Hash::make('password'), 'role' => 'dept_user']);
+        $supervisor = User::create(['name' => 'Supervisor', 'email' => 'supervisor@biomedops.com', 'password' => Hash::make('password'), 'role' => Role::SUPERVISOR]);
+        $operator = User::create(['name' => 'X-Ray Operator', 'email' => 'operator@biomedops.com', 'password' => Hash::make('password'), 'role' => Role::DEPARTMENT_USER]);
+        $unrosteredOperator = User::create(['name' => 'Unrostered Op', 'email' => 'unrostered@biomedops.com', 'password' => Hash::make('password'), 'role' => Role::DEPARTMENT_USER]);
 
         // 2. Create Asset Categories
         $xray = AssetCategory::create(['name' => 'X-Ray', 'description' => 'X-Ray Machines', 'requires_calibration' => true]);
@@ -156,7 +164,134 @@ class DatabaseSeeder extends Seeder
             'actor_id' => $engineer->id, 'reason' => 'Temporary display workaround applied.',
         ]);
 
-        // 6. Add an expiring warranty to asset 1
+        // 6. Preventive-maintenance plans with interval versions (F12).
+        $pm = app(PmService::class);
+
+        // Due in ~10 days. A later interval change must not rewrite that date.
+        $xrayPm = $pm->createPlan(
+            $asset1, null, 'X-Ray preventive maintenance', 90,
+            now()->subDays(100), now()->subDays(80), $engineer->id,
+            'Initial 90-day interval.'
+        );
+        $pm->addVersion(
+            $xrayPm, 60, now()->subDays(5), $engineer->id,
+            'Interval shortened to 60 days; existing due date kept.'
+        );
+
+        // Comfortably scheduled six-month cycle.
+        $pm->createPlan(
+            $asset2, null, 'Ultrasound preventive maintenance', 180,
+            now()->subDays(30), now()->subDays(30), $engineer->id,
+            'Six-month interval.'
+        );
+
+        // Category-level plan with a past due date, so the overdue list is non-empty.
+        $pm->createPlan(
+            null, $ecg, 'ECG calibration PM', 30,
+            now()->subDays(45), now()->subDays(45), $engineer->id,
+            'Monthly calibration schedule for every ECG asset.'
+        );
+
+        // 6b. Calibration/safety records and deferral workflow (F13).
+        // X-Ray 01 is calibrated, so its deferral can be approved.
+        CalibrationRecord::create([
+            'asset_id' => $asset1->id, 'check_type' => 'calibration',
+            'checked_at' => now()->subDays(45), 'valid_until' => now()->addMonths(11),
+            'result' => 'pass', 'notes' => 'Annual electrical safety and dose calibration.',
+            'created_by' => $engineer->id,
+        ]);
+
+        // Ultrasound 02 has a failed safety check, so its pending deferral is blocked.
+        CalibrationRecord::create([
+            'asset_id' => $asset2->id, 'check_type' => 'safety',
+            'checked_at' => now()->subDays(10), 'valid_until' => now()->addMonths(11),
+            'result' => 'fail', 'notes' => 'Protective earth bond above limit; repair required.',
+            'created_by' => $engineer->id,
+        ]);
+
+        // An approved deferral on the X-Ray plan: the original due date is kept
+        // and the separate revised date is what the workflow treats as active.
+        $xrayRequest = app(PmDeferralService::class)->request(
+            $xrayPm,
+            $engineer,
+            $xrayPm->next_due_at->copy()->addDays(7),
+            'Vendor service slot moved; the machine remains in clinical use.',
+        );
+        app(PmDeferralService::class)->approve(
+            $xrayRequest,
+            $supervisor,
+            'Approved for one week; calibration is current.',
+        );
+
+        // A pending deferral on the Ultrasound plan. The failed safety record
+        // blocks approval, so the queue shows the safety guard in action.
+        $ultrasoundPm = PmPlan::query()
+            ->where('asset_id', $asset2->id)
+            ->where('name', 'Ultrasound preventive maintenance')
+            ->firstOrFail();
+        app(PmDeferralService::class)->request(
+            $ultrasoundPm,
+            $engineer,
+            $ultrasoundPm->next_due_at->copy()->addDays(14),
+            'Replacement probe is on order; a short extension is requested.',
+        );
+
+        // ECG category plan stays overdue with no deferral, so G5 is visible.
+
+        // 7. Demo data for tickets, escalations, gap detection and corrective actions.
+        // A breached critical ticket on the already-blocked ultrasound.
+        Ticket::create([
+            'asset_id' => $asset2->id, 'reported_by' => $operator->id, 'assigned_to' => $engineer->id,
+            'state' => 'assigned', 'severity' => 'critical',
+            'description' => 'Transducer array failed; image quality unusable.',
+            'occurred_at' => now()->subDays(3), 'recorded_at' => now()->subDays(3),
+        ]);
+        // A second failure that has sat unassigned for two days (G3 + G9).
+        Ticket::create([
+            'asset_id' => $asset2->id, 'reported_by' => $operator->id,
+            'state' => 'reported', 'severity' => 'major',
+            'description' => 'Probe cable intermittently disconnects during scanning.',
+            'occurred_at' => now()->subDays(2), 'recorded_at' => now()->subDays(2),
+        ]);
+        // A fresh triaged ticket waiting in the claim queue (F17).
+        Ticket::create([
+            'asset_id' => $asset4->id, 'reported_by' => $operator->id,
+            'state' => 'triaged', 'severity' => 'minor',
+            'description' => 'Display stand wobbles; cosmetic only.',
+            'occurred_at' => now(), 'recorded_at' => now(),
+        ]);
+
+        $gapDetector = app(GapDetector::class);
+        $gapDetector->scan();
+
+        // Turn the repeated-failure finding into a tracked corrective action (F23).
+        $repeated = GapFinding::query()->where('code', 'G9')->whereNull('resolved_at')->first();
+        if ($repeated !== null) {
+            $action = app(CorrectiveActionService::class)->createFromFinding(
+                $repeated,
+                $supervisor,
+                $engineer,
+                'Recurring ultrasound failures: display shutdown and probe disconnects.',
+                'Aging display interconnect and probe cable strain.',
+                'Replace the display harness and probe cable, then monitor for 30 days.',
+            );
+            app(CorrectiveActionService::class)->start($action, $supervisor);
+        }
+
+        // Another failure after the action opened, so the open G9 finding and the
+        // corrective-action record can both be seen on the page.
+        Ticket::create([
+            'asset_id' => $asset2->id, 'reported_by' => $operator->id,
+            'state' => 'reported', 'severity' => 'minor',
+            'description' => 'Fan noise from the console after an extended scan.',
+            'occurred_at' => now(), 'recorded_at' => now(),
+        ]);
+        $gapDetector->scan();
+
+        // Breached clocks become escalation records for the supervisor (F19).
+        app(EscalationService::class)->sweep();
+
+        // 8. Add an expiring warranty to asset 1
         WarrantyTerm::create([
             'asset_id' => $asset1->id, 'provider_name' => 'Siemens', 'term_type' => 'amc',
             'start_date' => now()->subYear(), 'end_date' => now()->addDays(15), // Expiring in 15 days
