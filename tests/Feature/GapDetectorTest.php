@@ -7,11 +7,14 @@ use App\Models\AssetCategory;
 use App\Models\AssetHold;
 use App\Models\CommissioningChecklist;
 use App\Models\GapFinding;
+use App\Models\PmDeferral;
+use App\Models\PmPlan;
 use App\Models\SlaPause;
 use App\Models\StatusEvent;
 use App\Models\Ticket;
 use App\Models\User;
 use App\Services\GapDetector;
+use App\Services\Gaps\GapFindingData;
 use App\Support\Role;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -24,7 +27,9 @@ class GapDetectorTest extends TestCase
     use RefreshDatabase;
 
     private GapDetector $detector;
+
     private AssetCategory $category;
+
     private User $user;
 
     protected function setUp(): void
@@ -45,8 +50,8 @@ class GapDetectorTest extends TestCase
     {
         $result = $this->detector->detect();
 
-        $this->assertEqualsCanonicalizing(['G1', 'G3', 'G7', 'G8', 'G9'], $result['enabled']);
-        $this->assertEqualsCanonicalizing(['G2', 'G4', 'G5', 'G6', 'G10'], array_keys($result['not_enabled']));
+        $this->assertEqualsCanonicalizing(['G1', 'G3', 'G5', 'G7', 'G8', 'G9'], $result['enabled']);
+        $this->assertEqualsCanonicalizing(['G2', 'G4', 'G6', 'G10'], array_keys($result['not_enabled']));
         $this->assertSame([], $result['findings']);
     }
 
@@ -90,6 +95,103 @@ class GapDetectorTest extends TestCase
         $this->ticket('closed', null, hoursAgo: 100);
 
         $this->assertSame([], $this->findingsFor('G3'));
+    }
+
+    // ---- G5 -------------------------------------------------------------
+
+    public function test_g5_flags_an_overdue_plan_without_an_approved_deferral(): void
+    {
+        $plan = $this->overduePlan(Carbon::parse('2026-11-07 09:00:00'));
+
+        $findings = $this->findingsFor('G5');
+
+        $this->assertCount(1, $findings);
+        $this->assertSame('pm_plan', $findings[0]->subjectType);
+        $this->assertSame($plan->id, $findings[0]->subjectId);
+        $this->assertStringContainsString('no approved deferral', $findings[0]->message);
+    }
+
+    public function test_g5_ignores_a_pending_deferral_request(): void
+    {
+        $plan = $this->overduePlan(Carbon::parse('2026-11-07 09:00:00'));
+
+        PmDeferral::create([
+            'pm_plan_id' => $plan->id,
+            'status' => PmDeferral::STATUS_PENDING,
+            'reason' => 'Spare parts are on back order.',
+            'original_due_at' => $plan->next_due_at,
+            'requested_revised_due_at' => Carbon::parse('2026-11-20 09:00:00'),
+            'requested_by' => $this->user->id,
+            'requested_at' => now(),
+        ]);
+
+        $this->assertCount(1, $this->findingsFor('G5'));
+    }
+
+    public function test_g5_ignores_a_rejected_deferral_request(): void
+    {
+        $plan = $this->overduePlan(Carbon::parse('2026-11-07 09:00:00'));
+
+        PmDeferral::create([
+            'pm_plan_id' => $plan->id,
+            'status' => PmDeferral::STATUS_REJECTED,
+            'reason' => 'Vendor could not confirm a date.',
+            'original_due_at' => $plan->next_due_at,
+            'requested_revised_due_at' => Carbon::parse('2026-11-20 09:00:00'),
+            'requested_by' => $this->user->id,
+            'requested_at' => now()->subDays(2),
+            'decided_by' => $this->user->id,
+            'decided_at' => now()->subDay(),
+        ]);
+
+        $this->assertCount(1, $this->findingsFor('G5'));
+    }
+
+    public function test_g5_is_suppressed_by_an_approved_covering_deferral(): void
+    {
+        $plan = $this->overduePlan(Carbon::parse('2026-11-07 09:00:00'));
+
+        PmDeferral::create([
+            'pm_plan_id' => $plan->id,
+            'status' => PmDeferral::STATUS_APPROVED,
+            'reason' => 'Replacement probe is scheduled to arrive.',
+            'original_due_at' => $plan->next_due_at,
+            'requested_revised_due_at' => Carbon::parse('2026-11-20 09:00:00'),
+            'approved_revised_due_at' => Carbon::parse('2026-11-20 09:00:00'),
+            'requested_by' => $this->user->id,
+            'requested_at' => now()->subDay(),
+            'decided_by' => $this->user->id,
+            'decided_at' => now(),
+        ]);
+
+        $this->assertSame([], $this->findingsFor('G5'));
+    }
+
+    public function test_g5_returns_when_an_approved_deferral_reaches_its_revised_date(): void
+    {
+        $plan = $this->overduePlan(Carbon::parse('2026-11-01 09:00:00'));
+
+        PmDeferral::create([
+            'pm_plan_id' => $plan->id,
+            'status' => PmDeferral::STATUS_APPROVED,
+            'reason' => 'Vendor visit was moved twice.',
+            'original_due_at' => $plan->next_due_at,
+            'requested_revised_due_at' => Carbon::parse('2026-11-08 09:00:00'),
+            'approved_revised_due_at' => Carbon::parse('2026-11-08 09:00:00'),
+            'requested_by' => $this->user->id,
+            'requested_at' => now()->subDay(),
+            'decided_by' => $this->user->id,
+            'decided_at' => now(),
+        ]);
+
+        $this->assertCount(1, $this->findingsFor('G5'));
+    }
+
+    public function test_g5_ignores_inactive_plans(): void
+    {
+        $this->overduePlan(Carbon::parse('2026-11-07 09:00:00'), active: false);
+
+        $this->assertSame([], $this->findingsFor('G5'));
     }
 
     // ---- G7 -------------------------------------------------------------
@@ -227,7 +329,7 @@ class GapDetectorTest extends TestCase
 
     // ---- helpers ---------------------------------------------------------
 
-    /** @return list<\App\Services\Gaps\GapFindingData> */
+    /** @return list<GapFindingData> */
     private function findingsFor(string $code): array
     {
         return array_values(array_filter(
@@ -240,14 +342,26 @@ class GapDetectorTest extends TestCase
     {
         $asset = Asset::create([
             'asset_category_id' => $this->category->id,
-            'name' => 'Asset ' . Str::random(4),
-            'serial_number' => 'SN-' . Str::random(8),
+            'name' => 'Asset '.Str::random(4),
+            'serial_number' => 'SN-'.Str::random(8),
             'lifecycle_state' => $state,
         ]);
         $asset->created_at = now()->subDays($days);
         $asset->save();
 
         return $asset;
+    }
+
+    private function overduePlan(Carbon $dueAt, bool $active = true): PmPlan
+    {
+        $asset = $this->assetCreatedDaysAgo(1, 'commissioned');
+
+        return PmPlan::create([
+            'asset_id' => $asset->id,
+            'name' => 'G5 PM '.Str::random(4),
+            'is_active' => $active,
+            'next_due_at' => $dueAt,
+        ]);
     }
 
     private function ticket(string $state, ?int $assignee, int $hoursAgo, ?Asset $asset = null): Ticket
