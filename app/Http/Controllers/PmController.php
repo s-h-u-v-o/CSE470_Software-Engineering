@@ -8,6 +8,7 @@ use App\Models\PmDeferral;
 use App\Models\PmPlan;
 use App\Models\User;
 use App\Services\PmDeferralService;
+use App\Services\PmScheduler;
 use App\Services\PmService;
 use App\Support\Role;
 use Illuminate\Http\RedirectResponse;
@@ -23,7 +24,7 @@ class PmController extends Controller
     /**
      * List every plan with its latest interval version and stored due date.
      */
-    public function index(PmService $pmService, PmDeferralService $deferralService): View
+    public function index(PmService $pmService, PmDeferralService $deferralService, PmScheduler $scheduler): View
     {
         $now = now();
 
@@ -85,9 +86,17 @@ class PmController extends Controller
             ->orderBy('name')
             ->get();
 
+        $schedule = null;
+        $scheduleError = null;
+        try {
+            $schedule = $scheduler->build();
+        } catch (\InvalidArgumentException $e) {
+            $scheduleError = $e->getMessage();
+        }
+
         return view('pm.plans', compact(
             'rows', 'summary', 'assets', 'categories', 'deferrals',
-            'blockingCalibrations', 'requesters', 'approvers',
+            'blockingCalibrations', 'requesters', 'approvers', 'schedule', 'scheduleError',
         ));
     }
 
@@ -134,6 +143,8 @@ class PmController extends Controller
                 $request->filled('last_completed_at') ? Carbon::parse($data['last_completed_at']) : null,
                 $request->user()?->id,
                 $data['notes'] ?? null,
+                (int) ($data['duration_minutes'] ?? 60),
+                (int) ($data['criticality_weight'] ?? 1),
             );
         } catch (\InvalidArgumentException|\LogicException $e) {
             return back()->withInput()->with('error', $e->getMessage());

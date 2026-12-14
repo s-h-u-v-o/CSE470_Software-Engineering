@@ -147,23 +147,19 @@ touch the demo database.
 
 ### 7.1 Start the development server
 
-```powershell
-& $php artisan serve
-```
-
-Expected:
-
-```
-INFO  Server running on [http://127.0.0.1:8000].
-```
-
-If `artisan serve` fails on Windows with `Failed to listen ... (reason: ?)`, start
-PHP's built-in server directly:
+From the project folder (`D:\BRACU\cse470\BioMedOps`), run:
 
 ```powershell
-cd D:\BRACU\cse470\BioMedOps\public
-& $php -S 127.0.0.1:8000 "D:\BRACU\cse470\BioMedOps\vendor\laravel\framework\src\Illuminate\Foundation\resources\server.php"
+& $php -S 127.0.0.1:8888 -t public
 ```
+
+Expected output includes:
+
+```
+PHP 8.2.x Development Server (http://127.0.0.1:8888) started
+```
+
+**Why this command (and not `php artisan serve`)?** On some Windows setups, `php artisan serve` fails to bind ports like 8000-8010 with `Failed to listen ... (reason: ?)` (Windows/Hyper-V excluded port ranges or local bind policy). The plain PHP built-in server (`php -S ... -t public`) on a free port such as `8888` works reliably. (`php artisan serve --host=127.0.0.1 --port=8888` may also work.)
 
 Keep that terminal open. Use a second terminal (**Ctrl + Shift + `**) for other
 commands.
@@ -171,10 +167,10 @@ commands.
 ### 7.2 Open the page
 
 ```
-http://127.0.0.1:8000/pm/plans
+http://127.0.0.1:8888/pm/plans
 ```
 
-Or open `http://127.0.0.1:8000` and click **PM Plans** in the left sidebar.
+Or open `http://127.0.0.1:8888` and click **PM Plans** in the left sidebar.
 
 ### 7.3 What you should see
 
@@ -276,7 +272,7 @@ Last PM column says `Not recorded`.
 | `php : The term 'php' is not recognized` | PHP is not on PATH | Use `& $php ...` from section 3, or install PHP and reopen VS Code. |
 | `could not find driver` | PDO SQLite is disabled | Enable `extension=pdo_sqlite` and `extension=sqlite3` in `php.ini`. |
 | `No application encryption key` | Empty `APP_KEY` | `& $php artisan key:generate`. |
-| `Failed to listen ... (reason: ?)` | Laravel's `serve` drops `SystemRoot` on Windows | Use the direct `php -S` command in section 7.1. |
+| `Failed to listen ... (reason: ?)` | Windows/Hyper-V excluded port range or local bind policy blocks that port | Use `php -S 127.0.0.1:8888 -t public` (section 7.1) on a free port. |
 | A new version is rejected | It was effective before the latest version | Pick a later **Effective from** time. |
 | The page shows old numbers | Browser cache or old database | `migrate:fresh --seed`, then **Ctrl + F5**. |
 | A test fails | Real bug or environment issue | Read the `FAIL` block; re-run just that test with `--filter=test_name`. |
@@ -302,10 +298,10 @@ $php = "C:\Users\ahsan\AppData\Local\Temp\opencode\php82\dist\php.exe"
 & $php artisan test --filter='PmServiceTest|PmPlansHttpTest'
 
 # 6. Start the website
-& $php artisan serve
+& $php -S 127.0.0.1:8888 -t public
 
 # 7. Open the page
-#    http://127.0.0.1:8000/pm/plans
+#    http://127.0.0.1:8888/pm/plans
 
 # 8. Confirm:
 #    - X-Ray plan: latest interval v2 (60 days), due version still v1 (90 days)

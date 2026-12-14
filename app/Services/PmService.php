@@ -52,9 +52,13 @@ class PmService
         ?DateTimeInterface $lastCompletedAt = null,
         ?int $createdBy = null,
         ?string $notes = null,
+        int $durationMinutes = 60,
+        int $criticalityWeight = 1,
     ): PmPlan {
         $this->assertTarget($asset, $category);
         $this->assertInterval($intervalDays);
+        $this->assertPositive($durationMinutes, 'duration');
+        $this->assertPositive($criticalityWeight, 'criticality weight');
 
         $lastCompleted = $lastCompletedAt === null ? null : Carbon::instance($lastCompletedAt);
 
@@ -70,11 +74,13 @@ class PmService
             );
         }
 
-        return DB::transaction(function () use ($asset, $category, $name, $intervalDays, $effective, $lastCompleted, $createdBy, $notes) {
+        return DB::transaction(function () use ($asset, $category, $name, $intervalDays, $effective, $lastCompleted, $createdBy, $notes, $durationMinutes, $criticalityWeight) {
             $plan = PmPlan::create([
                 'asset_id' => $asset?->id,
                 'asset_category_id' => $category?->id,
                 'name' => $name,
+                'duration_minutes' => $durationMinutes,
+                'criticality_weight' => $criticalityWeight,
                 'is_active' => true,
                 'created_by' => $createdBy,
             ]);
@@ -260,6 +266,16 @@ class PmService
     {
         if ($intervalDays < 1) {
             throw new InvalidArgumentException('A PM interval must be at least one day.');
+        }
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    private function assertPositive(int $value, string $field): void
+    {
+        if ($value < 1) {
+            throw new InvalidArgumentException('A PM '.$field.' must be at least 1.');
         }
     }
 }

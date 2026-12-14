@@ -218,13 +218,13 @@ does not change the demo database.
 In the VS Code terminal:
 
 ```powershell
-& $php artisan serve
+& $php -S 127.0.0.1:8888 -t public
 ```
 
 Expected output:
 
 ```
-INFO  Server running on [http://127.0.0.1:8000].
+PHP 8.2.x Development Server (http://127.0.0.1:8888) started
 ```
 
 Keep this terminal running. To run other commands, open a second terminal with
@@ -235,10 +235,10 @@ Keep this terminal running. To run other commands, open a second terminal with
 In your browser, open:
 
 ```
-http://127.0.0.1:8000/readiness
+http://127.0.0.1:8888/readiness
 ```
 
-You can also open `http://127.0.0.1:8000` and click **Service Readiness** in the
+You can also open `http://127.0.0.1:8888` and click **Service Readiness** in the
 left sidebar.
 
 ### 7.3 What you should see
@@ -289,7 +289,7 @@ Click in the terminal running the server and press **Ctrl + C**.
 
 These experiments use `php artisan tinker`, a command-line PHP console.
 
-Start the website with `& $php artisan serve` in one terminal, then run these in
+Start the website with `& $php -S 127.0.0.1:8888 -t public` in one terminal, then run these in
 a second terminal.
 
 ### Experiment A — Give the Ultrasound operator a shift
@@ -300,7 +300,7 @@ The `Unrostered Op` is authorized for Ultrasound but has no shift.
 & $php artisan tinker --execute='\App\Models\RosterShift::create(["user_id" => \App\Models\User::where("email", "unrostered@biomedops.com")->value("id"), "start_time" => now()->subHour(), "end_time" => now()->addHour()]);'
 ```
 
-Refresh `http://127.0.0.1:8000/readiness`.
+Refresh `http://127.0.0.1:8888/readiness`.
 
 Expected change:
 
@@ -401,9 +401,9 @@ permanently.
 | `Failed to open stream: No such file or directory` for `.env` | `.env` does not exist | Copy `.env.example` to `.env` and generate a key. |
 | `vendor/autoload.php` missing | Dependencies are not installed | Run the Composer install in section 9.1. |
 | `Database file at path ... does not exist` | SQLite file is missing | Create `database\database.sqlite`, then migrate and seed. |
-| `Port 8000 is already in use` | Another server is running | Run `& $php artisan serve --port=8080` and use that URL. |
+| `Failed to listen ... (reason: ?)` / port busy | Port blocked/reserved or in use | Use `& $php -S 127.0.0.1:8888 -t public` (or another free port). |
 | Tests fail with old data | Stale config or database | Run `& $php artisan optimize:clear`, then `& $php artisan migrate:fresh --seed`. |
-| Page shows an old result | Browser cache or server not refreshed | Press **Ctrl + F5**, or restart `artisan serve`. |
+| Page shows an old result | Browser cache or server not refreshed | Press **Ctrl + F5**, or restart the `php -S` server. |
 | `migrate:fresh` asks for confirmation | It is destructive | Add `--force` only when you are sure it is the local demo database. |
 | A test fails | Real bug or environment problem | Read the `FAIL` block: it shows the expected and actual values. Re-run only that test with `--filter=test_name`. |
 
@@ -454,10 +454,10 @@ $php = "C:\Users\ahsan\AppData\Local\Temp\opencode\php82\dist\php.exe"
 & $php artisan test --filter='StaffingServiceTest|ServiceAvailabilityTest|ReadinessDashboardTest'
 
 # 6. Start the website
-& $php artisan serve
+& $php -S 127.0.0.1:8888 -t public
 
 # 7. Open in the browser
-#    http://127.0.0.1:8000/readiness
+#    http://127.0.0.1:8888/readiness
 
 # 8. Confirm this row:
 #    Portable Ultrasound 05
