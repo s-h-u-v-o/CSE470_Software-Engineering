@@ -80,19 +80,21 @@ The seed creates two deferrals:
 
 ## 5. Start the website
 
-Run this from the project folder:
+From the project folder (`D:\BRACU\cse470\BioMedOps`), run:
 
 ```powershell
-& $php -S 127.0.0.1:8000 "D:\BRACU\cse470\BioMedOps\vendor\laravel\framework\src\Illuminate\Foundation\resources\server.php"
+& $php -S 127.0.0.1:8888 -t public
 ```
 
 Leave the terminal open. In the browser go to:
 
 ```
-http://127.0.0.1:8000/pm/plans
+http://127.0.0.1:8888/pm/plans
 ```
 
 Stop the server later with **Ctrl + C**.
+
+**Why this command (and not `php artisan serve`)?** On some Windows setups, `php artisan serve` fails to bind ports like 8000-8010 with `Failed to listen ... (reason: ?)` (Windows/Hyper-V excluded port ranges or local bind policy). The plain PHP built-in server on a free port (`8888`) works reliably. (`php artisan serve --host=127.0.0.1 --port=8888` may also work.)
 
 ---
 

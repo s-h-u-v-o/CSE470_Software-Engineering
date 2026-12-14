@@ -22,6 +22,8 @@ class PmPlan extends Model
         'asset_id',
         'asset_category_id',
         'name',
+        'duration_minutes',
+        'criticality_weight',
         'is_active',
         'last_completed_at',
         'next_due_at',
@@ -32,6 +34,8 @@ class PmPlan extends Model
     protected function casts(): array
     {
         return [
+            'duration_minutes' => 'integer',
+            'criticality_weight' => 'integer',
             'is_active' => 'boolean',
             'last_completed_at' => 'datetime',
             'next_due_at' => 'datetime',

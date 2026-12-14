@@ -1,4 +1,4 @@
-@extends('layouts.app')
+﻿@extends('layouts.app')
 
 @section('title', 'PM Plans')
 @section('header', 'Preventive Maintenance Plans')
@@ -7,7 +7,7 @@
 @php
     $humanize = function (?int $minutes): string {
         if ($minutes === null) {
-            return '—';
+            return 'Ã¢â‚¬â€';
         }
 
         $m = abs($minutes);
@@ -81,6 +81,178 @@
     </div>
 
     <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div class="flex flex-col gap-2 border-b border-slate-200 pb-4 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+                <h3 class="text-lg font-semibold text-slate-800">F14 â€” PM scheduler (weighted tardiness)</h3>
+                <p class="mt-1 text-sm text-slate-500">
+                    Schedules active PM plans with a due date. Objective: minimize
+                    <span class="font-medium">total weighted tardiness</span>
+                    T = &Sigma; w<sub>i</sub> &times; max(0, C<sub>i</sub> - D<sub>i</sub>).
+                    Constraints: authorized biomedical engineer, rostered shift, operating window, no double-booking.
+                </p>
+            </div>
+            @if($schedule)
+                <span class="w-fit rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700">
+                    Horizon: {{ $schedule['as_of']->format('M d, Y H:i') }} to {{ $schedule['horizon_end']->format('M d, Y H:i') }}
+                </span>
+            @endif
+        </div>
+
+        @if($scheduleError)
+            <div class="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{{ $scheduleError }}</div>
+        @elseif(! $schedule || count($schedule['tasks']) === 0)
+            <p class="mt-4 text-sm text-slate-500">No active PM plans with a due date are available to schedule.</p>
+        @else
+            @php $cmp = $schedule['comparison']; @endphp
+            <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <div class="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                    <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Naive baseline (EDD, 1 engineer)</p>
+                    <p class="mt-2 text-2xl font-semibold text-slate-900">{{ $cmp['baseline_objective'] }}</p>
+                    <p class="text-xs text-slate-500">Weighted tardiness (constraint-blind)</p>
+                </div>
+                <div class="rounded-lg border border-teal-200 bg-teal-50 p-4">
+                    <p class="text-xs font-semibold uppercase tracking-wide text-teal-700">Greedy priority (constraint-aware)</p>
+                    <p class="mt-2 text-2xl font-semibold text-teal-900">{{ $cmp['greedy_objective'] }}</p>
+                    <p class="text-xs text-teal-700">Baseline delta: {{ $cmp['greedy_beats_baseline_by'] }} (baseline may be infeasible)</p>
+                </div>
+                <div class="rounded-lg border border-indigo-200 bg-indigo-50 p-4">
+                    <p class="text-xs font-semibold uppercase tracking-wide text-indigo-700">Brute-force optimum</p>
+                    <p class="mt-2 text-2xl font-semibold text-indigo-900">{{ $cmp['brute_force_objective'] ?? 'N/A' }}</p>
+                    <p class="text-xs text-indigo-700">
+                        @if($cmp['brute_force_eligible'])
+                            Exact for {{ count($schedule['tasks']) }} task(s) (<= 6)
+                        @else
+                            Only runs for instances of 6 tasks or fewer
+                        @endif
+                    </p>
+                </div>
+                <div class="rounded-lg border border-amber-200 bg-amber-50 p-4">
+                    <p class="text-xs font-semibold uppercase tracking-wide text-amber-700">Optimality gap (greedy vs optimum)</p>
+                    <p class="mt-2 text-2xl font-semibold text-amber-900">
+                        {{ $cmp['optimality_gap_percent'] === null ? 'N/A' : $cmp['optimality_gap_percent'].'%' }}
+                    </p>
+                    <p class="text-xs text-amber-700">
+                        @if($cmp['brute_force_objective'] === null)
+                            Add brute force on a <= 6 task instance.
+                        @elseif($cmp['optimality_gap_percent'] === 0.0)
+                            Greedy matches the optimum on this instance.
+                        @else
+                            Lower is better; 0% means optimal.
+                        @endif
+                    </p>
+                </div>
+            </div>
+
+            <div class="mt-4 overflow-x-auto">
+                <p class="mb-2 text-sm font-semibold text-slate-800">Greedy schedule (conflict-free, used for operations)</p>
+                <table class="w-full border-collapse text-left text-sm">
+                    <thead>
+                        <tr class="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">
+                            <th class="px-4 py-3 font-semibold">Task</th>
+                            <th class="px-4 py-3 font-semibold">Engineer</th>
+                            <th class="px-4 py-3 font-semibold">Start / End</th>
+                            <th class="px-4 py-3 font-semibold">Due (effective)</th>
+                            <th class="px-4 py-3 font-semibold">W</th>
+                            <th class="px-4 py-3 font-semibold">Tardiness</th>
+                            <th class="px-4 py-3 font-semibold">W x T</th>
+                            <th class="px-4 py-3 font-semibold">Note</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        @foreach($schedule['greedy'] as $row)
+                            <tr class="{{ ($row['status'] ?? '') === 'unscheduled' ? 'bg-rose-50' : '' }}">
+                                <td class="px-4 py-3">
+                                    <div class="font-medium text-slate-900">{{ $row['plan_name'] }}</div>
+                                    <div class="text-xs text-slate-500">{{ $row['target'] }} / {{ $row['category_name'] }} / {{ $row['duration_minutes'] }} min</div>
+                                </td>
+                                <td class="px-4 py-3 text-slate-700">{{ $row['engineer_name'] }}</td>
+                                <td class="px-4 py-3 text-slate-700">
+                                    @if($row['start_at'])
+                                        <div>{{ $row['start_at']->format('M d, H:i') }}</div>
+                                        <div class="text-xs text-slate-500">to {{ $row['end_at']->format('M d, H:i') }}</div>
+                                    @else
+                                        <span class="text-rose-700">Not scheduled</span>
+                                    @endif
+                                </td>
+                                <td class="px-4 py-3 text-slate-700">
+                                    <div>{{ $row['due_at']->format('M d, H:i') }}</div>
+                                    @if($row['deferred'])
+                                        <div class="text-xs text-sky-700">deferred (original {{ $row['original_due_at']?->format('M d, H:i') }})</div>
+                                    @endif
+                                </td>
+                                <td class="px-4 py-3 text-slate-700">{{ $row['weight'] }}</td>
+                                <td class="px-4 py-3 {{ $row['tardiness_minutes'] > 0 ? 'font-medium text-rose-700' : 'text-emerald-700' }}">{{ $row['tardiness_minutes'] }} min</td>
+                                <td class="px-4 py-3 {{ $row['weighted_tardiness'] > 0 ? 'font-medium text-rose-700' : 'text-emerald-700' }}">{{ $row['weighted_tardiness'] }}</td>
+                                <td class="px-4 py-3 text-xs text-slate-500">{{ $row['note'] }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+
+            <details class="mt-4 rounded-lg border border-slate-200">
+                <summary class="cursor-pointer px-4 py-3 text-sm font-medium text-slate-700">Show baseline and brute-force comparison</summary>
+                <div class="space-y-4 border-t border-slate-200 p-4">
+                    <div>
+                        <p class="mb-2 text-sm font-semibold text-slate-800">Naive earliest-due baseline (ignores skills/roster/windows)</p>
+                        <div class="overflow-x-auto">
+                            <table class="w-full border-collapse text-left text-xs">
+                                <thead><tr class="bg-slate-50 text-slate-500"><th class="px-3 py-2">Task</th><th class="px-3 py-2">Start/End</th><th class="px-3 py-2">Due</th><th class="px-3 py-2">W</th><th class="px-3 py-2">Tardiness</th><th class="px-3 py-2">W x T</th></tr></thead>
+                                <tbody class="divide-y divide-slate-100">
+                                    @foreach($schedule['baseline'] as $row)
+                                        <tr>
+                                            <td class="px-3 py-2">{{ $row['plan_name'] }}</td>
+                                            <td class="px-3 py-2">{{ $row['start_at']?->format('M d, H:i') }} - {{ $row['end_at']?->format('M d, H:i') }}</td>
+                                            <td class="px-3 py-2">{{ $row['due_at']->format('M d, H:i') }}</td>
+                                            <td class="px-3 py-2">{{ $row['weight'] }}</td>
+                                            <td class="px-3 py-2">{{ $row['tardiness_minutes'] }} min</td>
+                                            <td class="px-3 py-2">{{ $row['weighted_tardiness'] }}</td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div>
+                        <p class="mb-2 text-sm font-semibold text-slate-800">Brute-force optimum (small instances only)</p>
+                        @if(! $schedule['brute_force'])
+                            <p class="text-sm text-slate-500">Brute force runs only when there are 6 or fewer schedulable tasks. Current instance has {{ count($schedule['tasks']) }} tasks.</p>
+                        @else
+                            <div class="overflow-x-auto">
+                                <table class="w-full border-collapse text-left text-xs">
+                                    <thead><tr class="bg-slate-50 text-slate-500"><th class="px-3 py-2">Task</th><th class="px-3 py-2">Engineer</th><th class="px-3 py-2">Start/End</th><th class="px-3 py-2">Due</th><th class="px-3 py-2">W</th><th class="px-3 py-2">Tardiness</th><th class="px-3 py-2">W x T</th></tr></thead>
+                                    <tbody class="divide-y divide-slate-100">
+                                        @foreach($schedule['brute_force'] as $row)
+                                            <tr>
+                                                <td class="px-3 py-2">{{ $row['plan_name'] }}</td>
+                                                <td class="px-3 py-2">{{ $row['engineer_name'] }}</td>
+                                                <td class="px-3 py-2">{{ $row['start_at']?->format('M d, H:i') }} - {{ $row['end_at']?->format('M d, H:i') }}</td>
+                                                <td class="px-3 py-2">{{ $row['due_at']->format('M d, H:i') }}</td>
+                                                <td class="px-3 py-2">{{ $row['weight'] }}</td>
+                                                <td class="px-3 py-2">{{ $row['tardiness_minutes'] }} min</td>
+                                                <td class="px-3 py-2">{{ $row['weighted_tardiness'] }}</td>
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                        @endif
+                    </div>
+                    <div class="text-xs text-slate-500">
+                        <p class="font-medium text-slate-700">Engineers considered ({{ count($schedule['engineers']) }})</p>
+                        <ul class="mt-1 list-disc pl-5">
+                            @forelse($schedule['engineers'] as $eng)
+                                <li>{{ $eng['name'] }} â€” categories: {{ implode(', ', $eng['category_names'] ?: ['none']) }}; available {{ $eng['available_minutes'] }} min in horizon.</li>
+                            @empty
+                                <li>No biomedical engineers found.</li>
+                            @endforelse
+                        </ul>
+                    </div>
+                </div>
+            </details>
+        @endif
+    </div>
+    <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div class="mb-4">
             <h3 class="text-lg font-semibold text-slate-800">Create a PM plan</h3>
             <p class="mt-1 text-sm text-slate-500">
@@ -123,6 +295,20 @@
                 <label for="interval_days" class="mb-1 block text-sm font-medium text-slate-700">Interval (days)</label>
                 <input id="interval_days" name="interval_days" type="number" min="1" max="36500"
                     value="{{ old('interval_days', 90) }}" required
+                    class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500">
+            </div>
+
+            <div>
+                <label for="duration_minutes" class="mb-1 block text-sm font-medium text-slate-700">Duration (minutes)</label>
+                <input id="duration_minutes" name="duration_minutes" type="number" min="1" max="1440"
+                    value="{{ old('duration_minutes', 60) }}" required
+                    class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500">
+            </div>
+
+            <div>
+                <label for="criticality_weight" class="mb-1 block text-sm font-medium text-slate-700">Criticality weight</label>
+                <input id="criticality_weight" name="criticality_weight" type="number" min="1" max="10"
+                    value="{{ old('criticality_weight', 1) }}" required
                     class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500">
             </div>
 
@@ -193,13 +379,14 @@
                                 <div class="text-sm text-slate-500">{{ $plan->targetLabel() }}</div>
                                 <div class="text-xs text-slate-400">
                                     {{ $plan->targetType() === 'asset' ? 'Asset plan' : 'Category plan' }}
+                                    &middot; {{ $plan->duration_minutes }} min &middot; w={{ $plan->criticality_weight }}
                                 </div>
                             </td>
 
                             <td class="px-6 py-4">
                                 @if($version)
                                     <div class="text-sm font-medium text-slate-800">
-                                        v{{ $version->version_number }} · {{ $version->interval_days }} days
+                                        v{{ $version->version_number }} Ã‚Â· {{ $version->interval_days }} days
                                     </div>
                                     <div class="text-xs text-slate-500">
                                         effective {{ $version->effective_from->format('M d, Y H:i') }}
@@ -226,9 +413,9 @@
 
                             <td class="px-6 py-4 text-sm text-slate-700">
                                 @if($due)
-                                    <div>v{{ $due->version_number }} · {{ $due->interval_days }} days</div>
+                                    <div>v{{ $due->version_number }} Ã‚Â· {{ $due->interval_days }} days</div>
                                 @else
-                                    <span class="text-slate-400">—</span>
+                                    <span class="text-slate-400">Ã¢â‚¬â€</span>
                                 @endif
                             </td>
 
@@ -359,7 +546,7 @@
                         <div class="mt-3 rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">
                             <span class="font-medium">Active deferral:</span>
                             original {{ $deferral['active']->original_due_at->format('M d, Y H:i') }}
-                            → revised {{ $deferral['active']->approved_revised_due_at->format('M d, Y H:i') }}.
+                            Ã¢â€ â€™ revised {{ $deferral['active']->approved_revised_due_at->format('M d, Y H:i') }}.
                             Approved by {{ $deferral['active']->decider?->name ?? 'unknown' }}
                             at {{ $deferral['active']->decided_at?->format('M d, Y H:i') }}.
                         </div>
@@ -422,9 +609,9 @@
                                         </div>
                                         <div class="mt-1">
                                             Original {{ $history->original_due_at->format('M d, Y H:i') }}
-                                            · requested {{ $history->requested_revised_due_at->format('M d, Y H:i') }}
+                                            Ã‚Â· requested {{ $history->requested_revised_due_at->format('M d, Y H:i') }}
                                             @if($history->isApproved() && $history->approved_revised_due_at)
-                                                · approved {{ $history->approved_revised_due_at->format('M d, Y H:i') }}
+                                                Ã‚Â· approved {{ $history->approved_revised_due_at->format('M d, Y H:i') }}
                                             @endif
                                         </div>
                                         <div class="mt-1">Reason: {{ $history->reason }}</div>
@@ -434,7 +621,7 @@
                                                 by {{ $history->decider?->name ?? 'unknown' }}
                                                 at {{ $history->decided_at->format('M d, Y H:i') }}
                                                 @if($history->decision_note)
-                                                    — {{ $history->decision_note }}
+                                                    Ã¢â‚¬â€ {{ $history->decision_note }}
                                                 @endif
                                             </div>
                                         @endif
@@ -451,10 +638,10 @@
                         @foreach($plan->versions as $planVersion)
                             <li>
                                 <span class="font-medium text-slate-800">v{{ $planVersion->version_number }}</span>
-                                · {{ $planVersion->interval_days }} days
-                                · effective {{ $planVersion->effective_from->format('M d, Y H:i') }}
+                                Ã‚Â· {{ $planVersion->interval_days }} days
+                                Ã‚Â· effective {{ $planVersion->effective_from->format('M d, Y H:i') }}
                                 @if($planVersion->notes)
-                                    <span class="text-slate-500">— {{ $planVersion->notes }}</span>
+                                    <span class="text-slate-500">Ã¢â‚¬â€ {{ $planVersion->notes }}</span>
                                 @endif
                             </li>
                         @endforeach
@@ -495,7 +682,7 @@
                             </div>
                             <p class="mt-1 text-sm text-slate-600">
                                 {{ $deferral->plan?->name ?? 'Plan removed' }}
-                                · {{ $deferral->plan?->targetLabel() ?? 'unknown target' }}
+                                Ã‚Â· {{ $deferral->plan?->targetLabel() ?? 'unknown target' }}
                             </p>
                         </div>
                         <p class="text-xs text-slate-500">
@@ -515,7 +702,7 @@
                         </div>
                         <div>
                             <div class="text-xs uppercase tracking-wide text-slate-400">Approved revised</div>
-                            <div class="font-medium">{{ $deferral->approved_revised_due_at?->format('M d, Y H:i') ?? '—' }}</div>
+                            <div class="font-medium">{{ $deferral->approved_revised_due_at?->format('M d, Y H:i') ?? 'Ã¢â‚¬â€' }}</div>
                         </div>
                     </div>
 
@@ -527,7 +714,7 @@
                             by {{ $deferral->decider?->name ?? 'unknown' }}
                             at {{ $deferral->decided_at->format('M d, Y H:i') }}
                             @if($deferral->decision_note)
-                                · {{ $deferral->decision_note }}
+                                Ã‚Â· {{ $deferral->decision_note }}
                             @endif
                         </p>
                     @else
@@ -546,7 +733,7 @@
                                     <select id="approver_{{ $deferral->id }}" name="acting_user_id" required class="w-full rounded-lg border border-emerald-300 px-3 py-2 text-sm">
                                         @foreach($approvers as $approver)
                                             <option value="{{ $approver->id }}" @disabled((int) $deferral->requested_by === (int) $approver->id)>
-                                                {{ $approver->name }} ({{ str_replace('_', ' ', $approver->role) }}){{ (int) $deferral->requested_by === (int) $approver->id ? ' — requester' : '' }}
+                                                {{ $approver->name }} ({{ str_replace('_', ' ', $approver->role) }}){{ (int) $deferral->requested_by === (int) $approver->id ? ' Ã¢â‚¬â€ requester' : '' }}
                                             </option>
                                         @endforeach
                                     </select>
@@ -568,7 +755,7 @@
                                     <select id="rejector_{{ $deferral->id }}" name="acting_user_id" required class="w-full rounded-lg border border-rose-300 px-3 py-2 text-sm">
                                         @foreach($approvers as $approver)
                                             <option value="{{ $approver->id }}" @disabled((int) $deferral->requested_by === (int) $approver->id)>
-                                                {{ $approver->name }} ({{ str_replace('_', ' ', $approver->role) }}){{ (int) $deferral->requested_by === (int) $approver->id ? ' — requester' : '' }}
+                                                {{ $approver->name }} ({{ str_replace('_', ' ', $approver->role) }}){{ (int) $deferral->requested_by === (int) $approver->id ? ' Ã¢â‚¬â€ requester' : '' }}
                                             </option>
                                         @endforeach
                                     </select>
@@ -606,3 +793,5 @@
     </div>
 </div>
 @endsection
+
+

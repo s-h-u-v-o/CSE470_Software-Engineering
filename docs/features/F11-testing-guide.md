@@ -161,13 +161,13 @@ change the demo database.
 ### 7.1 Start the development server
 
 ```powershell
-& $php artisan serve
+& $php -S 127.0.0.1:8888 -t public
 ```
 
 Expected:
 
 ```
-INFO  Server running on [http://127.0.0.1:8000].
+PHP 8.2.x Development Server (http://127.0.0.1:8888) started
 ```
 
 Keep this terminal open. Use a second terminal (**Ctrl + Shift + `**) for other
@@ -176,7 +176,7 @@ commands.
 If port 8000 is busy:
 
 ```powershell
-& $php artisan serve --port=8080
+& $php -S 127.0.0.1:8888 -t public
 ```
 
 Then use `http://127.0.0.1:8080` below.
@@ -184,10 +184,10 @@ Then use `http://127.0.0.1:8080` below.
 ### 7.2 Open the page
 
 ```
-http://127.0.0.1:8000/reports/availability
+http://127.0.0.1:8888/reports/availability
 ```
 
-Or open `http://127.0.0.1:8000` and click **Availability Report** in the left
+Or open `http://127.0.0.1:8888` and click **Availability Report** in the left
 sidebar.
 
 ### 7.3 What you should see
@@ -325,7 +325,7 @@ Expected change:
 | `php : The term 'php' is not recognized` | PHP is not on PATH | Use `& $php ...` from section 3, or install PHP permanently and restart VS Code. |
 | `could not find driver` | PDO SQLite is disabled | Enable `extension=pdo_sqlite` and `extension=sqlite3` in `php.ini`. |
 | `No application encryption key` | Empty `APP_KEY` | `& $php artisan key:generate`. |
-| `Port 8000 is already in use` | Another server is running | `& $php artisan serve --port=8080`. |
+| `Failed to listen ... (reason: ?)` / port busy | Port blocked/reserved or in use | Use `& $php -S 127.0.0.1:8888 -t public` (or another free port). |
 | The page shows old numbers | Config or browser cache | `& $php artisan config:clear`, then press **Ctrl + F5**. |
 | `migrate:fresh` asks for confirmation | It is destructive | Add `--force` only for the local demo database. |
 | A test fails | Real bug or environment issue | Read the `FAIL` block; it shows expected vs actual. Re-run just that test with `--filter=test_name`. |
@@ -351,10 +351,10 @@ $php = "C:\Users\ahsan\AppData\Local\Temp\opencode\php82\dist\php.exe"
 & $php artisan test --filter='AvailabilityReportTest|AvailabilityReportHttpTest'
 
 # 6. Start the website
-& $php artisan serve
+& $php -S 127.0.0.1:8888 -t public
 
 # 7. Open the report
-#    http://127.0.0.1:8000/reports/availability
+#    http://127.0.0.1:8888/reports/availability
 
 # 8. Confirm:
 #    - X-Ray Machine 01: 60 planned, 90 unplanned, ~99.16% service

@@ -73,6 +73,14 @@ class DatabaseSeeder extends Seeder
         CommissioningChecklist::create(['asset_id' => $asset5->id, 'item_name' => 'Site Readiness', 'is_mandatory' => true, 'is_passed' => true, 'checked_by' => $engineer->id]);
 
         // 4. Setup Staffing & Roster (F05)
+        // Biomedical engineer is authorized for all demo categories (needed for F14 scheduler).
+        foreach ([$xray, $ultrasound, $ecg] as $category) {
+            OperatorAuthorization::create([
+                'user_id' => $engineer->id, 'asset_category_id' => $category->id,
+                'valid_from' => now()->subMonths(6), 'valid_to' => now()->addMonths(6),
+            ]);
+        }
+
         // Operator is authorized and rostered for X-Ray
         OperatorAuthorization::create([
             'user_id' => $operator->id, 'asset_category_id' => $xray->id,
@@ -93,6 +101,17 @@ class DatabaseSeeder extends Seeder
                 'user_id' => $operator->id,
                 'start_time' => $day->copy()->setTime(8, 0),
                 'end_time' => $day->copy()->setTime(18, 0),
+            ]);
+        }
+
+        // Engineer roster shifts (past + next 14 days) so F14 has real contention
+        // (one engineer, multiple due PM tasks) while still producing a conflict-free schedule.
+        for ($dayOffset = -2; $dayOffset <= 14; $dayOffset++) {
+            $day = now()->copy()->addDays($dayOffset);
+            RosterShift::create([
+                'user_id' => $engineer->id,
+                'start_time' => $day->copy()->setTime(8, 0),
+                'end_time' => $day->copy()->setTime(12, 0),
             ]);
         }
 
@@ -182,14 +201,16 @@ class DatabaseSeeder extends Seeder
         $pm->createPlan(
             $asset2, null, 'Ultrasound preventive maintenance', 180,
             now()->subDays(30), now()->subDays(30), $engineer->id,
-            'Six-month interval.'
+            'Six-month interval.',
+            90, 2
         );
 
         // Category-level plan with a past due date, so the overdue list is non-empty.
         $pm->createPlan(
             null, $ecg, 'ECG calibration PM', 30,
             now()->subDays(45), now()->subDays(45), $engineer->id,
-            'Monthly calibration schedule for every ECG asset.'
+            'Monthly calibration schedule for every ECG asset.',
+            60, 4
         );
 
         // 6b. Calibration/safety records and deferral workflow (F13).
