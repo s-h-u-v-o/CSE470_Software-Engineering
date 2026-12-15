@@ -71,3 +71,22 @@ Route::get('/escalations', [EscalationController::class, 'index'])->name('escala
 Route::post('/escalations/sweep', [EscalationController::class, 'sweep'])->name('escalations.sweep');
 Route::post('/escalations/{escalation}/acknowledge', [EscalationController::class, 'acknowledge'])->name('escalations.acknowledge');
 Route::post('/tickets/{ticket}/claim', [EscalationController::class, 'claim'])->name('tickets.claim');
+
+// --- PM Slot Booking (F15) ---
+Route::get('/pm/bookings', [App\Http\Controllers\PmBookingController::class, 'index'])->name('pm.bookings');
+Route::post('/pm/bookings', [App\Http\Controllers\PmBookingController::class, 'store'])->name('pm.bookings.store');
+Route::post('/pm/bookings/{booking}/reschedule', [App\Http\Controllers\PmBookingController::class, 'reschedule'])->name('pm.bookings.reschedule');
+Route::post('/pm/bookings/{booking}/cancel', [App\Http\Controllers\PmBookingController::class, 'cancel'])->name('pm.bookings.cancel');
+
+// --- Spare-Parts Requisitions (F20) ---
+Route::get('/parts', [App\Http\Controllers\PartsRequisitionController::class, 'index'])->name('parts.index');
+Route::post('/parts', [App\Http\Controllers\PartsRequisitionController::class, 'store'])->name('parts.store');
+Route::post('/parts/{requisition}/receive', [App\Http\Controllers\PartsRequisitionController::class, 'receive'])->name('parts.receive');
+Route::post('/parts/{requisition}/cancel', [App\Http\Controllers\PartsRequisitionController::class, 'cancel'])->name('parts.cancel');
+
+// --- Vendor Service Log and Scorecard (F21) ---
+Route::get('/vendors', [App\Http\Controllers\VendorController::class, 'index'])->name('vendors.index');
+Route::post('/vendors', [App\Http\Controllers\VendorController::class, 'storeVendor'])->name('vendors.store');
+Route::post('/vendors/visits', [App\Http\Controllers\VendorController::class, 'storeVisit'])->name('vendors.visits.store');
+Route::post('/vendors/visits/{visit}/arrival', [App\Http\Controllers\VendorController::class, 'arrival'])->name('vendors.visits.arrival');
+Route::post('/vendors/visits/{visit}/outcome', [App\Http\Controllers\VendorController::class, 'outcome'])->name('vendors.visits.outcome');
