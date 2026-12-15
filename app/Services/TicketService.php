@@ -5,12 +5,12 @@ namespace App\Services;
 use App\Exceptions\TicketClaimRejected;
 use App\Exceptions\TicketWorkflowException;
 use App\Models\Asset;
+use App\Models\PartsRequisition;
 use App\Models\Ticket;
 use App\Models\TicketEvent;
 use App\Models\User;
+use App\Support\RetriesLockConflicts;
 use App\Support\Role;
-use Illuminate\Database\DetectsConcurrencyErrors;
-use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -23,7 +23,7 @@ use Illuminate\Support\Facades\DB;
  */
 class TicketService
 {
-    use DetectsConcurrencyErrors;
+    use RetriesLockConflicts;
 
     public const SEVERITIES = ['critical', 'major', 'minor'];
 
@@ -44,9 +44,6 @@ class TicketService
         'verified' => ['closed'],
         'closed' => [],
     ];
-
-    /** Retries for a lock conflict (MySQL deadlock / SQLite busy). Fallback only, per brief Section 14. */
-    private const CONCURRENCY_ATTEMPTS = 25;
 
     public function __construct(private SlaEngine $sla, private AuditChainService $audit)
     {
@@ -173,7 +170,20 @@ class TicketService
     /** Parts/vendor arrived: back to assigned. Any active SLA pause ends here. */
     public function resumeWork(Ticket $ticket, User $actor, ?string $reason = null): Ticket
     {
-        return $this->workStep($ticket, $actor, 'assigned', 'work_resumed', $reason, self::WAITING_STATES);
+        return $this->workStep($ticket, $actor, 'assigned', 'work_resumed', $reason, self::WAITING_STATES,
+            fn (Ticket $t) => $this->assertNoOpenRequisitions($t));
+    }
+
+    /**
+     * F20: parts arrived. Called by PartsRequisitionService once every open
+     * requisition is received or cancelled, so the store keeper can restart work.
+     */
+    public function resumeAfterParts(Ticket $ticket, User $actor, string $reason): Ticket
+    {
+        Role::require($actor, 'record parts receipt', Role::STORE_KEEPER, Role::ENGINEER, Role::SUPERVISOR);
+
+        return $this->move($ticket, $actor, 'assigned', 'parts_received', $reason,
+            fn (Ticket $t) => $this->assertNoOpenRequisitions($t), ['awaiting_parts']);
     }
 
     public function markRepaired(Ticket $ticket, User $actor, ?string $note = null): Ticket
@@ -253,16 +263,19 @@ class TicketService
     // ---------------------------------------------------------------------
 
     /** Steps performed by the assigned engineer (or a supervisor). */
-    private function workStep(Ticket $ticket, User $actor, string $to, string $eventType, ?string $reason, ?array $requireFrom = null): Ticket
+    private function workStep(Ticket $ticket, User $actor, string $to, string $eventType, ?string $reason, ?array $requireFrom = null, ?callable $guard = null): Ticket
     {
         Role::require($actor, 'update repair work', Role::ENGINEER, Role::SUPERVISOR);
         if (in_array($to, self::WAITING_STATES, true) && blank($reason)) {
             throw new TicketWorkflowException('A reason is required when waiting for parts or a vendor.');
         }
 
-        return $this->move($ticket, $actor, $to, $eventType, $reason, function (Ticket $t) use ($actor) {
+        return $this->move($ticket, $actor, $to, $eventType, $reason, function (Ticket $t) use ($actor, $guard) {
             if (Role::is($actor, Role::ENGINEER) && $t->assigned_to !== $actor->id) {
                 throw new TicketWorkflowException("Only the assigned engineer or a supervisor can update ticket #{$t->id}.");
+            }
+            if ($guard) {
+                $guard($t);
             }
         }, $requireFrom);
     }
@@ -306,22 +319,15 @@ class TicketService
         });
     }
 
-    /**
-     * Re-run a whole top-level transaction after a lock conflict, with jittered backoff.
-     * Inside an outer transaction there is nothing safe to retry, so the error is rethrown.
-     */
-    private function retryOnLockConflict(callable $work): mixed
+    /** F20: work cannot restart while a requested part has not arrived or been cancelled. */
+    private function assertNoOpenRequisitions(Ticket $ticket): void
     {
-        $outermost = DB::transactionLevel() === 0;
-        for ($attempt = 1; ; $attempt++) {
-            try {
-                return $work();
-            } catch (QueryException $e) {
-                if (!$outermost || $attempt >= self::CONCURRENCY_ATTEMPTS || !$this->causedByConcurrencyError($e)) {
-                    throw $e;
-                }
-                usleep(random_int(5_000, 40_000));
-            }
+        $open = PartsRequisition::where('ticket_id', $ticket->id)->where('status', 'requested')->orderBy('id')->pluck('id');
+        if ($open->isNotEmpty()) {
+            throw new TicketWorkflowException(
+                "Ticket #{$ticket->id} still waits for parts requisition #" . $open->join(', #')
+                . '. Record receipt or cancel it first.'
+            );
         }
     }
 
