@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class Asset extends Model
 {
-    protected $fillable = ['asset_category_id', 'name', 'serial_number', 'lifecycle_state'];
+    protected $fillable = ['asset_category_id', 'name', 'serial_number', 'lifecycle_state', 'custodian_id'];
 
     public function category()
     {
@@ -44,5 +44,10 @@ class Asset extends Model
     public function correctiveActions()
     {
         return $this->hasMany(CorrectiveAction::class);
+    }
+
+    public function custodian()
+    {
+        return $this->belongsTo(User::class, 'custodian_id');
     }
 }
