@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\AssetController;
 use App\Http\Controllers\CorrectiveActionController;
 use App\Http\Controllers\EscalationController;
@@ -10,7 +11,8 @@ use App\Http\Controllers\ReadinessController;
 use App\Http\Controllers\ReceivingController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\TicketController;
-use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\CustodyTransferController;
+use App\Http\Controllers\ExpectedEquipmentController;
 
 // --- Redirects ---
 Route::get('/', function () {
@@ -90,3 +92,15 @@ Route::post('/vendors', [App\Http\Controllers\VendorController::class, 'storeVen
 Route::post('/vendors/visits', [App\Http\Controllers\VendorController::class, 'storeVisit'])->name('vendors.visits.store');
 Route::post('/vendors/visits/{visit}/arrival', [App\Http\Controllers\VendorController::class, 'arrival'])->name('vendors.visits.arrival');
 Route::post('/vendors/visits/{visit}/outcome', [App\Http\Controllers\VendorController::class, 'outcome'])->name('vendors.visits.outcome');
+
+// --- Expected-equipment list gap report (F06) ---
+Route::get('/expected-equipment', [ExpectedEquipmentController::class, 'index'])->name('expected-equipment.index');
+Route::post('/expected-equipment', [ExpectedEquipmentController::class, 'store'])->name('expected-equipment.store');
+Route::put('/expected-equipment/{expectedEquipment}', [ExpectedEquipmentController::class, 'update'])->name('expected-equipment.update');
+Route::delete('/expected-equipment/{expectedEquipment}', [ExpectedEquipmentController::class, 'destroy'])->name('expected-equipment.destroy');
+
+// --- Custody transfers with two-person handover (F07) ---
+Route::get('/custody-transfers', [CustodyTransferController::class, 'index'])->name('custody-transfers.index');
+Route::post('/custody-transfers', [CustodyTransferController::class, 'store'])->name('custody-transfers.store');
+Route::post('/custody-transfers/{custodyTransfer}/sender-confirm', [CustodyTransferController::class, 'confirmSender'])->name('custody-transfers.sender-confirm');
+Route::post('/custody-transfers/{custodyTransfer}/receiver-confirm', [CustodyTransferController::class, 'confirmReceiver'])->name('custody-transfers.receiver-confirm');

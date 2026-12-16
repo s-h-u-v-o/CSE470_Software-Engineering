@@ -26,6 +26,8 @@
                 <a href="{{ route('operators.index') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('operators.*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">Staffing & Roster</a>
                 <a href="{{ route('corrective-actions.index') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('corrective-actions.*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">Corrective Actions</a>
                 <a href="{{ route('escalations.index') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('escalations.*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">Claims & Escalations</a>
+                <a href="{{ route('expected-equipment.index') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('expected-equipment.*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">Expected Equipment</a>
+                <a href="{{ route('custody-transfers.index') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('custody-transfers.*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">Custody Transfers</a>
             </nav>
             <div class="p-4 border-t border-slate-800 text-xs text-slate-500"><p>Logged in as Admin (ID: 1)</p></div>
         </aside>
