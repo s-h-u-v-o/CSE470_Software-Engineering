@@ -56,14 +56,6 @@
                 <label class="block text-sm font-medium text-slate-700">Notes</label>
                 <input type="text" name="notes" value="{{ old('notes') }}" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
             </div>
-            <div>
-                <label class="block text-sm font-medium text-slate-700">Acting as (Store keeper/Admin)</label>
-                <select name="acting_user_id" required class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-                    @foreach($users as $user)
-                        <option value="{{ $user->id }}" @selected(old('acting_user_id') == $user->id)>{{ $user->name }} ({{ $user->role }})</option>
-                    @endforeach
-                </select>
-            </div>
             <div class="md:col-span-2">
                 <button type="submit" class="rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white hover:bg-teal-700">Initiate Transfer</button>
             </div>
@@ -114,14 +106,6 @@
                             @if($transfer->sender_confirmed_at === null)
                                 <form action="{{ route('custody-transfers.sender-confirm', $transfer) }}" method="POST" class="flex items-end gap-2">
                                     @csrf
-                                    <div>
-                                        <label class="block text-xs font-medium text-slate-600">Acting as sender</label>
-                                        <select name="acting_user_id" required class="mt-1 rounded-lg border border-slate-300 px-3 py-2 text-sm">
-                                            @foreach($users as $user)
-                                                <option value="{{ $user->id }}" @selected($user->id === $transfer->from_user_id)>{{ $user->name }} ({{ $user->role }})</option>
-                                            @endforeach
-                                        </select>
-                                    </div>
                                     <button type="submit" class="rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white hover:bg-blue-700">Confirm as Sender</button>
                                 </form>
                             @endif
@@ -129,14 +113,6 @@
                             @if($transfer->receiver_confirmed_at === null)
                                 <form action="{{ route('custody-transfers.receiver-confirm', $transfer) }}" method="POST" class="flex items-end gap-2">
                                     @csrf
-                                    <div>
-                                        <label class="block text-xs font-medium text-slate-600">Acting as receiver</label>
-                                        <select name="acting_user_id" required class="mt-1 rounded-lg border border-slate-300 px-3 py-2 text-sm">
-                                            @foreach($users as $user)
-                                                <option value="{{ $user->id }}" @selected($user->id === $transfer->to_user_id)>{{ $user->name }} ({{ $user->role }})</option>
-                                            @endforeach
-                                        </select>
-                                    </div>
                                     <button type="submit" class="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-700">Confirm as Receiver</button>
                                 </form>
                             @endif

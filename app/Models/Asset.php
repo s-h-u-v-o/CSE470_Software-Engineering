@@ -4,6 +4,9 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 
+/**
+ * @property int $id
+ */
 class Asset extends Model
 {
     protected $fillable = ['asset_category_id', 'name', 'serial_number', 'lifecycle_state', 'custodian_id'];
@@ -39,6 +42,11 @@ class Asset extends Model
     public function warrantyTerms()
     {
         return $this->hasMany(WarrantyTerm::class);
+    }
+
+    public function calibrationRecords()
+    {
+        return $this->hasMany(CalibrationRecord::class);
     }
 
     public function correctiveActions()

@@ -29,6 +29,101 @@
         </section>
 
         <section class="bg-white shadow rounded p-4 mb-6">
+            <h2 class="text-lg font-bold mb-3">Calibration and safety records</h2>
+            @forelse($calibrationRecords as $record)
+                @php($certificateStatus = $calibrationStatuses[$record->id]['status'])
+                <article class="border-b py-3 last:border-b-0">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <strong class="capitalize">{{ $record->check_type }}</strong>
+                            <span class="text-sm text-gray-600">· {{ $record->checked_at->format('Y-m-d H:i') }} · {{ strtoupper($record->result) }}</span>
+                        </div>
+                        <span class="text-sm font-semibold {{ $certificateStatus === 'verified' ? 'text-green-700' : 'text-red-700' }}">
+                            @switch($certificateStatus)
+                                @case('verified') Certificate verified @break
+                                @case('altered') Certificate altered or hash mismatch @break
+                                @case('invalid_reference') Invalid certificate reference @break
+                                @default Certificate missing
+                            @endswitch
+                        </span>
+                    </div>
+                    @if($record->valid_until)
+                        <p class="text-sm text-gray-600">Valid until {{ $record->valid_until->format('Y-m-d H:i') }}</p>
+                    @endif
+                    @if($record->notes)
+                        <p class="mt-1 text-sm text-gray-700">{{ $record->notes }}</p>
+                    @endif
+                    @if($record->readings)
+                        <ul class="mt-2 space-y-1 text-sm text-gray-700">
+                            @foreach($record->readings as $reading)
+                                <li>{{ $reading['name'] }}: {{ $reading['value'] }} {{ $reading['unit'] ?? '' }}</li>
+                            @endforeach
+                        </ul>
+                    @endif
+                    <p class="mt-1 break-all font-mono text-xs text-gray-500">SHA-256: {{ $record->certificate_sha256 ?? 'not recorded' }}</p>
+                    @if($certificateStatus === 'verified' && in_array(auth()->user()->role, ['biomedical_engineer', 'supervisor', 'administrator', 'auditor'], true))
+                        <a class="mt-1 inline-block text-sm text-blue-700 underline" href="{{ route('calibration-records.download', [$asset, $record]) }}">Download certificate</a>
+                    @endif
+                </article>
+            @empty
+                <p class="text-sm text-gray-500">No calibration or safety records have been recorded.</p>
+            @endforelse
+
+            @if(in_array(auth()->user()->role, ['biomedical_engineer', 'supervisor'], true))
+                <form action="{{ route('calibration-records.store', $asset) }}" method="POST" enctype="multipart/form-data" class="mt-5 border-t pt-4">
+                    @csrf
+                    <h3 class="font-semibold">Record a check</h3>
+                    @if($errors->any())
+                        <div class="mt-2 rounded bg-red-50 p-3 text-sm text-red-700">
+                            <ul class="list-disc pl-5">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
+                        </div>
+                    @endif
+                    <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                        <label class="text-sm">Check type
+                            <select name="check_type" required class="mt-1 w-full rounded border p-2">
+                                <option value="calibration" @selected(old('check_type') === 'calibration')>Calibration</option>
+                                <option value="safety" @selected(old('check_type') === 'safety')>Safety</option>
+                            </select>
+                        </label>
+                        <label class="text-sm">Result
+                            <select name="result" required class="mt-1 w-full rounded border p-2">
+                                <option value="pass" @selected(old('result') === 'pass')>Pass</option>
+                                <option value="fail" @selected(old('result') === 'fail')>Fail</option>
+                            </select>
+                        </label>
+                        <label class="text-sm">Checked at
+                            <input type="datetime-local" name="checked_at" value="{{ old('checked_at') }}" required class="mt-1 w-full rounded border p-2">
+                        </label>
+                        <label class="text-sm">Valid until (optional)
+                            <input type="datetime-local" name="valid_until" value="{{ old('valid_until') }}" class="mt-1 w-full rounded border p-2">
+                        </label>
+                    </div>
+                    <div class="mt-4" x-data="{ readings: [{ name: '', value: '', unit: '' }] }">
+                        <h4 class="text-sm font-semibold">Readings</h4>
+                        <template x-for="(reading, index) in readings" :key="index">
+                            <div class="mt-2 grid gap-2 sm:grid-cols-3">
+                                <input x-model="reading.name" x-bind:name="`readings[${index}][name]`" placeholder="Reading name" required class="rounded border p-2 text-sm">
+                                <input x-model="reading.value" x-bind:name="`readings[${index}][value]`" type="number" step="any" placeholder="Value" required class="rounded border p-2 text-sm">
+                                <div class="flex gap-2">
+                                    <input x-model="reading.unit" x-bind:name="`readings[${index}][unit]`" placeholder="Unit" class="min-w-0 flex-1 rounded border p-2 text-sm">
+                                    <button type="button" x-on:click="if (readings.length > 1) readings.splice(index, 1)" class="text-sm text-red-700">Remove</button>
+                                </div>
+                            </div>
+                        </template>
+                        <button type="button" x-on:click="readings.push({ name: '', value: '', unit: '' })" class="mt-2 text-sm text-blue-700 underline">Add reading</button>
+                    </div>
+                    <label class="mt-4 block text-sm">Notes
+                        <textarea name="notes" rows="2" class="mt-1 w-full rounded border p-2">{{ old('notes') }}</textarea>
+                    </label>
+                    <label class="mt-4 block text-sm">Certificate (PDF, JPEG or PNG; max 10 MB)
+                        <input type="file" name="certificate" accept=".pdf,.jpg,.jpeg,.png" required class="mt-1 block w-full text-sm">
+                    </label>
+                    <button type="submit" class="mt-4 rounded bg-blue-600 px-4 py-2 text-white">Save calibration record</button>
+                </form>
+            @endif
+        </section>
+
+        <section class="bg-white shadow rounded p-4 mb-6">
             <h2 class="text-lg font-bold mb-3">Quarantine and out-of-service holds</h2>
             @forelse($readiness['active_holds'] as $hold)
                 <div class="flex justify-between items-center border-b py-2">

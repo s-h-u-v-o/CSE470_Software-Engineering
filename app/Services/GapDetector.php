@@ -3,48 +3,52 @@
 namespace App\Services;
 
 use App\Models\GapFinding;
+use App\Services\Gaps\CalibrationOverdueRule;
 use App\Services\Gaps\CommissionedWithoutChecklistRule;
 use App\Services\Gaps\ContradictoryRecordsRule;
 use App\Services\Gaps\CrateTooLongRule;
 use App\Services\Gaps\GapFindingData;
 use App\Services\Gaps\GapRule;
+use App\Services\Gaps\InvalidRosteredAuthorizationRule;
 use App\Services\Gaps\PmOverdueWithoutDeferralRule;
 use App\Services\Gaps\RepeatedFailuresRule;
+use App\Services\Gaps\SlaBreachWithoutEscalationRule;
 use App\Services\Gaps\TicketUnassignedRule;
+use App\Services\Gaps\WarrantyExpiredBeforeUseRule;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
  * F25: gap detection engine.
  *
- * G1, G3, G5, G7, G8, and G9 run now. Other codes are enabled when their dependency
- * is delivered and tested: add a GapRule class, register it here, and remove the
- * code from NOT_ENABLED.
+ * Rules are enabled only after their required source module is available.
  *
  * A finding names the records involved. It does not claim a physical fault.
  */
 class GapDetector
 {
-    /** @var array<string, string> code => dependency that must be delivered first */
-    public const NOT_ENABLED = [
-        'G2' => 'needs F04 warranty/AMC tracker',
-        'G4' => 'needs F19 escalation chain',
-        'G6' => 'needs F24 calibration records',
-        'G10' => 'needs F05 operator authorizations and roster',
-    ];
-
     /** @var list<GapRule> */
     private array $rules;
 
     public function __construct(
         CrateTooLongRule $g1,
+        WarrantyExpiredBeforeUseRule $g2,
         TicketUnassignedRule $g3,
+        SlaBreachWithoutEscalationRule $g4,
         PmOverdueWithoutDeferralRule $g5,
+        CalibrationOverdueRule $g6,
         CommissionedWithoutChecklistRule $g7,
         ContradictoryRecordsRule $g8,
         RepeatedFailuresRule $g9,
+        InvalidRosteredAuthorizationRule $g10,
     ) {
-        $this->rules = [$g1, $g3, $g5, $g7, $g8, $g9];
+        $this->rules = [$g1, $g2, $g3, $g4, $g5, $g6, $g7, $g8, $g9, $g10];
+    }
+
+    /** @return list<string> */
+    public function enabledCodes(): array
+    {
+        return array_map(fn (GapRule $rule) => $rule->code(), $this->rules);
     }
 
     /**
@@ -64,8 +68,8 @@ class GapDetector
 
         return [
             'findings' => $findings,
-            'enabled' => array_map(fn (GapRule $rule) => $rule->code(), $this->rules),
-            'not_enabled' => self::NOT_ENABLED,
+            'enabled' => $this->enabledCodes(),
+            'not_enabled' => [],
         ];
     }
 

@@ -32,7 +32,7 @@ class ExpectedEquipmentServiceTest extends TestCase
         $this->admin = $this->user(Role::ADMINISTRATOR);
         $this->xray = AssetCategory::create(['name' => 'X-Ray', 'description' => 'X-Ray Machines', 'requires_calibration' => true]);
         $this->ultrasound = AssetCategory::create(['name' => 'Ultrasound', 'description' => 'Ultrasound Scanners', 'requires_calibration' => false]);
-        $this->withoutMiddleware(\Illuminate\Auth\Middleware\Authenticate::class);
+        $this->actingAs($this->admin);
     }
 
     public function test_it_reports_missing_expected_equipment(): void
@@ -162,6 +162,21 @@ class ExpectedEquipmentServiceTest extends TestCase
             ->assertOk()
             ->assertSee('Missing Equipment')
             ->assertSee('X-Ray Machine 01');
+    }
+
+    public function test_a_forged_administrator_id_cannot_authorize_expected_equipment_changes(): void
+    {
+        $storeKeeper = $this->user(Role::STORE_KEEPER);
+        $this->actingAs($storeKeeper);
+
+        $this->post(route('expected-equipment.store'), [
+            'asset_category_id' => $this->xray->id,
+            'name' => 'X-Ray Machine 01',
+            'required_quantity' => 1,
+            'acting_user_id' => $this->admin->id,
+        ])->assertSessionHas('error');
+
+        $this->assertSame(0, ExpectedEquipment::count());
     }
 
     private function asset(AssetCategory $category, string $name, string $serial, string $state): Asset

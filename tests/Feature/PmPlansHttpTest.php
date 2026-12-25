@@ -28,7 +28,7 @@ class PmPlansHttpTest extends TestCase
 
         Carbon::setTestNow(Carbon::parse('2026-12-12 10:00:00'));
 
-        User::factory()->create();
+        $this->actingAs(User::factory()->create());
 
         $this->category = AssetCategory::create(['name' => 'X-Ray']);
         $this->asset = Asset::create([
@@ -37,7 +37,6 @@ class PmPlansHttpTest extends TestCase
             'serial_number' => 'SN-XR-F12-HTTP',
             'lifecycle_state' => 'commissioned',
         ]);
-        $this->withoutMiddleware(\Illuminate\Auth\Middleware\Authenticate::class);
     }
 
     protected function tearDown(): void

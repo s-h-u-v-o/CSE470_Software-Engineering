@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Http\Controllers\Concerns\HandlesDomainActions;
 use App\Models\PartsRequisition;
 use App\Models\Ticket;
-use App\Models\User;
 use App\Services\PartsRequisitionService;
 use Illuminate\Http\Request;
 
@@ -24,7 +23,6 @@ class PartsRequisitionController extends Controller
             'open' => PartsRequisition::with(['ticket.asset', 'requester'])->where('status', 'requested')->orderBy('requested_at')->get(),
             'closed' => PartsRequisition::with(['ticket.asset', 'closer'])->where('status', '!=', 'requested')->latest('closed_at')->limit(25)->get(),
             'tickets' => Ticket::with(['asset', 'assignee'])->whereIn('state', ['assigned', 'awaiting_parts'])->orderBy('id')->get(),
-            'users' => User::orderBy('name')->get(),
         ]);
     }
 

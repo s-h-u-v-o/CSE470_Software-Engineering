@@ -29,7 +29,6 @@
             <label class="text-sm text-slate-600">Part no.<br><input name="part_number" value="{{ old('part_number') }}" class="{{ $input }} w-28"></label>
             <label class="text-sm text-slate-600">Qty<br><input type="number" min="1" name="quantity" value="{{ old('quantity', 1) }}" class="{{ $input }} w-20" required></label>
             <label class="text-sm text-slate-600 flex-1 min-w-48">Reason<br><input name="reason" value="{{ old('reason') }}" class="{{ $input }} w-full" required></label>
-            @include('partials.acting-user')
             <button class="bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium py-2 px-4 rounded-lg shadow-sm">Request</button>
         </form>
     </div>
@@ -48,13 +47,11 @@
                         <form action="{{ route('parts.receive', $r) }}" method="POST" class="flex flex-wrap items-center gap-2">
                             @csrf
                             <input name="note" class="{{ $input }}" placeholder="Receipt note">
-                            @include('partials.acting-user')
                             <button class="bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium py-1.5 px-3 rounded-lg">Received</button>
                         </form>
                         <form action="{{ route('parts.cancel', $r) }}" method="POST" class="flex flex-wrap items-center gap-2">
                             @csrf
                             <input name="reason" class="{{ $input }}" placeholder="Why not needed" required>
-                            @include('partials.acting-user')
                             <button class="bg-rose-600 hover:bg-rose-700 text-white text-sm font-medium py-1.5 px-3 rounded-lg">Cancel</button>
                         </form>
                     </div>

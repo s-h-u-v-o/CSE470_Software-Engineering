@@ -552,29 +552,22 @@
                         </div>
                     @endif
 
-                    @if($deferral['can_request'])
+                    @if($deferral['can_request'] && in_array(auth()->user()?->role, [
+                        \App\Support\Role::ENGINEER,
+                        \App\Support\Role::SUPERVISOR,
+                        \App\Support\Role::ADMINISTRATOR,
+                    ], true))
                         <form method="POST" action="{{ route('pm.deferrals.store', $plan) }}" class="mt-4 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
                             @csrf
-                            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                <div>
-                                    <label for="revised_due_at_{{ $plan->id }}" class="mb-1 block text-xs font-medium text-slate-600">Revised due date</label>
-                                    <input id="revised_due_at_{{ $plan->id }}" name="revised_due_at" type="datetime-local"
-                                        value="{{ $row['suggested_revised_at']->format('Y-m-d\TH:i') }}" required
-                                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500">
-                                    <p class="mt-1 text-xs text-slate-500">
-                                        Must be after the original due date
-                                        ({{ $plan->next_due_at?->format('M d, Y H:i') ?? 'none' }}).
-                                    </p>
-                                </div>
-                                <div>
-                                    <label for="requested_by_{{ $plan->id }}" class="mb-1 block text-xs font-medium text-slate-600">Requesting as</label>
-                                    <select id="requested_by_{{ $plan->id }}" name="acting_user_id" required
-                                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500">
-                                        @foreach($requesters as $requester)
-                                            <option value="{{ $requester->id }}">{{ $requester->name }} ({{ str_replace('_', ' ', $requester->role) }})</option>
-                                        @endforeach
-                                    </select>
-                                </div>
+                            <div>
+                                <label for="revised_due_at_{{ $plan->id }}" class="mb-1 block text-xs font-medium text-slate-600">Revised due date</label>
+                                <input id="revised_due_at_{{ $plan->id }}" name="revised_due_at" type="datetime-local"
+                                    value="{{ $row['suggested_revised_at']->format('Y-m-d\TH:i') }}" required
+                                    class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500">
+                                <p class="mt-1 text-xs text-slate-500">
+                                    Must be after the original due date
+                                    ({{ $plan->next_due_at?->format('M d, Y H:i') ?? 'none' }}).
+                                </p>
                             </div>
                             <div>
                                 <label for="reason_{{ $plan->id }}" class="mb-1 block text-xs font-medium text-slate-600">Reason (required, at least {{ \App\Services\PmDeferralService::MIN_REASON_LENGTH }} characters)</label>
@@ -585,6 +578,10 @@
                                 Submit deferral request
                             </button>
                         </form>
+                    @elseif($deferral['can_request'])
+                        <p class="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
+                            Sign in as an engineer, supervisor, or administrator to request a deferral.
+                        </p>
                     @else
                         <p class="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
                             A new request cannot be submitted now: {{ $deferral['request_block_reason'] }}
@@ -724,25 +721,17 @@
                             </div>
                         @endif
 
+                        @if(in_array(auth()->user()?->role, [\App\Support\Role::SUPERVISOR, \App\Support\Role::ADMINISTRATOR], true)
+                            && (int) auth()->id() !== (int) $deferral->requested_by)
                         <div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
                             <form method="POST" action="{{ route('pm.deferrals.approve', $deferral) }}" class="space-y-2 rounded-lg border border-emerald-200 bg-emerald-50 p-4">
                                 @csrf
                                 <p class="text-sm font-semibold text-emerald-900">Approve deferral</p>
                                 <div>
-                                    <label for="approver_{{ $deferral->id }}" class="mb-1 block text-xs font-medium text-emerald-900">Deciding as</label>
-                                    <select id="approver_{{ $deferral->id }}" name="acting_user_id" required class="w-full rounded-lg border border-emerald-300 px-3 py-2 text-sm">
-                                        @foreach($approvers as $approver)
-                                            <option value="{{ $approver->id }}" @disabled((int) $deferral->requested_by === (int) $approver->id)>
-                                                {{ $approver->name }} ({{ str_replace('_', ' ', $approver->role) }}){{ (int) $deferral->requested_by === (int) $approver->id ? ' — requester' : '' }}
-                                            </option>
-                                        @endforeach
-                                    </select>
-                                </div>
-                                <div>
                                     <label for="approve_note_{{ $deferral->id }}" class="mb-1 block text-xs font-medium text-emerald-900">Decision note (optional)</label>
                                     <input id="approve_note_{{ $deferral->id }}" name="note" type="text" maxlength="2000" class="w-full rounded-lg border border-emerald-300 px-3 py-2 text-sm">
                                 </div>
-                                <button type="submit" @disabled(isset($blockingCalibrations[$deferral->id]) || $approvers->every(fn ($approver) => (int) $deferral->requested_by === (int) $approver->id)) class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300">
+                                <button type="submit" @disabled(isset($blockingCalibrations[$deferral->id])) class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300">
                                     Approve
                                 </button>
                             </form>
@@ -751,24 +740,19 @@
                                 @csrf
                                 <p class="text-sm font-semibold text-rose-900">Reject deferral</p>
                                 <div>
-                                    <label for="rejector_{{ $deferral->id }}" class="mb-1 block text-xs font-medium text-rose-900">Deciding as</label>
-                                    <select id="rejector_{{ $deferral->id }}" name="acting_user_id" required class="w-full rounded-lg border border-rose-300 px-3 py-2 text-sm">
-                                        @foreach($approvers as $approver)
-                                            <option value="{{ $approver->id }}" @disabled((int) $deferral->requested_by === (int) $approver->id)>
-                                                {{ $approver->name }} ({{ str_replace('_', ' ', $approver->role) }}){{ (int) $deferral->requested_by === (int) $approver->id ? ' — requester' : '' }}
-                                            </option>
-                                        @endforeach
-                                    </select>
-                                </div>
-                                <div>
                                     <label for="reject_note_{{ $deferral->id }}" class="mb-1 block text-xs font-medium text-rose-900">Decision note (optional)</label>
                                     <input id="reject_note_{{ $deferral->id }}" name="note" type="text" maxlength="2000" class="w-full rounded-lg border border-rose-300 px-3 py-2 text-sm">
                                 </div>
-                                <button type="submit" @disabled($approvers->every(fn ($approver) => (int) $deferral->requested_by === (int) $approver->id)) class="rounded-lg bg-rose-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-rose-700 disabled:cursor-not-allowed disabled:bg-slate-300">
+                                <button type="submit" class="rounded-lg bg-rose-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-rose-700">
                                     Reject
                                 </button>
                             </form>
                         </div>
+                        @else
+                            <p class="mt-4 text-sm text-slate-600">
+                                Only a supervisor or administrator other than the requester may decide this deferral.
+                            </p>
+                        @endif
                     @endif
                 </div>
             @empty

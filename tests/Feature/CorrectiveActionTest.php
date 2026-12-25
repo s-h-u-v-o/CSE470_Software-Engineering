@@ -54,7 +54,7 @@ class CorrectiveActionTest extends TestCase
         $this->engineer = $this->user(Role::ENGINEER);
         $this->actions = app(CorrectiveActionService::class);
         $this->detector = app(GapDetector::class);
-        $this->withoutMiddleware(\Illuminate\Auth\Middleware\Authenticate::class);
+        $this->actingAs($this->supervisor);
     }
 
     protected function tearDown(): void
@@ -242,6 +242,36 @@ class CorrectiveActionTest extends TestCase
         $this->actions->start($action, $otherEngineer);
     }
 
+    public function test_http_creation_uses_the_authenticated_supervisor_not_a_posted_actor_id(): void
+    {
+        collect(range(1, 3))->each(fn () => $this->ticket($this->asset, now()->subDays(2)));
+        $finding = $this->scanAndGetG9Finding();
+
+        $this->actingAs($this->reporter)
+            ->post(route('corrective-actions.store'), [
+                'finding_id' => $finding->id,
+                'acting_user_id' => $this->supervisor->id,
+                'owner_id' => $this->engineer->id,
+                'problem_statement' => 'Recurring image issue',
+                'planned_response' => 'Inspect the cooling assembly',
+            ])
+            ->assertForbidden();
+
+        $this->assertSame(0, CorrectiveAction::count());
+
+        $this->actingAs($this->supervisor)
+            ->post(route('corrective-actions.store'), [
+                'finding_id' => $finding->id,
+                'acting_user_id' => $this->reporter->id,
+                'owner_id' => $this->engineer->id,
+                'problem_statement' => 'Recurring image issue',
+                'planned_response' => 'Inspect the cooling assembly',
+            ])
+            ->assertRedirect(route('corrective-actions.index'));
+
+        $this->assertSame($this->supervisor->id, (int) CorrectiveAction::sole()->created_by);
+    }
+
     public function test_corrective_action_owner_must_be_a_biomedical_engineer(): void
     {
         collect(range(1, 3))->each(fn () => $this->ticket($this->asset, now()->subDays(2)));
@@ -322,8 +352,8 @@ class CorrectiveActionTest extends TestCase
             ->assertOk()
             ->assertSee('No open G9 findings');
 
-        $this->post(route('corrective-actions.scan'))
-            ->assertRedirect(route('corrective-actions.index'))
+        $this->actingAs($this->supervisor)->post(route('corrective-actions.scan'))
+            ->assertRedirect(route('findings.index'))
             ->assertSessionHas('success');
 
         $this->get(route('corrective-actions.index'))

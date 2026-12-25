@@ -6,6 +6,7 @@ use App\Models\Asset;
 use App\Models\AssetCategory;
 use App\Models\PmPlan;
 use App\Models\PmPlanVersion;
+use App\Models\User;
 use DateTimeInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -22,6 +23,10 @@ use InvalidArgumentException;
  */
 class PmService
 {
+    public function __construct(private AuditChainService $audit)
+    {
+    }
+
     public const STATE_OVERDUE = 'overdue';
 
     public const STATE_DUE_SOON = 'due_soon';
@@ -54,6 +59,7 @@ class PmService
         ?string $notes = null,
         int $durationMinutes = 60,
         int $criticalityWeight = 1,
+        ?User $actor = null,
     ): PmPlan {
         $this->assertTarget($asset, $category);
         $this->assertInterval($intervalDays);
@@ -74,10 +80,10 @@ class PmService
             );
         }
 
-        return DB::transaction(function () use ($asset, $category, $name, $intervalDays, $effective, $lastCompleted, $createdBy, $notes, $durationMinutes, $criticalityWeight) {
+        return DB::transaction(function () use ($asset, $category, $name, $intervalDays, $effective, $lastCompleted, $createdBy, $notes, $durationMinutes, $criticalityWeight, $actor) {
             $plan = PmPlan::create([
-                'asset_id' => $asset?->id,
-                'asset_category_id' => $category?->id,
+                'asset_id' => $asset === null ? null : (int) $asset->getKey(),
+                'asset_category_id' => $category === null ? null : (int) $category->getKey(),
                 'name' => $name,
                 'duration_minutes' => $durationMinutes,
                 'criticality_weight' => $criticalityWeight,
@@ -99,7 +105,18 @@ class PmService
             $plan->next_due_at = $this->computeDueAt($anchor, $version);
             $plan->save();
 
-            return $plan->refresh();
+            $plan->refresh();
+            $this->audit->append('pm.plan_created', [
+                'plan_id' => (int) $plan->getKey(),
+                'target_type' => $asset ? 'asset' : 'category',
+                'target_id' => (int) ($asset?->getKey() ?? $category?->getKey()),
+                'name' => $plan->name,
+                'interval_version_id' => (int) $version->getKey(),
+                'interval_days' => $intervalDays,
+                'next_due_at' => $plan->next_due_at?->toIso8601String(),
+            ], $actor, $plan);
+
+            return $plan;
         });
     }
 
@@ -112,12 +129,13 @@ class PmService
         ?DateTimeInterface $effectiveFrom = null,
         ?int $createdBy = null,
         ?string $notes = null,
+        ?User $actor = null,
     ): PmPlanVersion {
         $this->assertInterval($intervalDays);
 
         $effective = $effectiveFrom === null ? now() : Carbon::instance($effectiveFrom);
 
-        return DB::transaction(function () use ($plan, $intervalDays, $effective, $createdBy, $notes) {
+        return DB::transaction(function () use ($plan, $intervalDays, $effective, $createdBy, $notes, $actor) {
             /** @var PmPlan $locked */
             $locked = PmPlan::query()->whereKey($plan->getKey())->lockForUpdate()->firstOrFail();
             $latest = $this->latestVersion($locked);
@@ -129,13 +147,23 @@ class PmService
                 );
             }
 
-            return $locked->versions()->create([
+            $version = $locked->versions()->create([
                 'version_number' => $latest === null ? 1 : $latest->version_number + 1,
                 'interval_days' => $intervalDays,
                 'effective_from' => $effective,
                 'notes' => $notes,
                 'created_by' => $createdBy,
             ]);
+
+            $this->audit->append('pm.plan_version_added', [
+                'plan_id' => (int) $locked->getKey(),
+                'version_id' => (int) $version->getKey(),
+                'version_number' => (int) $version->version_number,
+                'interval_days' => $intervalDays,
+                'effective_from' => $effective->toIso8601String(),
+            ], $actor, $version);
+
+            return $version;
         });
     }
 
@@ -145,11 +173,11 @@ class PmService
      * The interval version is selected at the completion instant, so a
      * backdated completion still uses the interval that was effective then.
      */
-    public function complete(PmPlan $plan, ?DateTimeInterface $completedAt = null): PmPlan
+    public function complete(PmPlan $plan, ?DateTimeInterface $completedAt = null, ?User $actor = null): PmPlan
     {
         $completed = $completedAt === null ? now() : Carbon::instance($completedAt);
 
-        return DB::transaction(function () use ($plan, $completed) {
+        return DB::transaction(function () use ($plan, $completed, $actor) {
             /** @var PmPlan $locked */
             $locked = PmPlan::query()->whereKey($plan->getKey())->lockForUpdate()->firstOrFail();
             $version = $this->versionApplicableAt($locked, $completed);
@@ -160,10 +188,19 @@ class PmService
                 );
             }
 
+            $previousDueAt = $locked->next_due_at?->toIso8601String();
             $locked->last_completed_at = $completed;
             $locked->due_version_id = $version->id;
             $locked->next_due_at = $this->computeDueAt($completed, $version);
             $locked->save();
+
+            $this->audit->append('pm.plan_completed', [
+                'plan_id' => (int) $locked->getKey(),
+                'completed_at' => $completed->toIso8601String(),
+                'previous_due_at' => $previousDueAt,
+                'next_due_at' => $locked->next_due_at->toIso8601String(),
+                'due_version_id' => (int) $version->getKey(),
+            ], $actor, $locked);
 
             return $locked->refresh();
         });

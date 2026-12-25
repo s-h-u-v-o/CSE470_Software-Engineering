@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Http\Controllers\Concerns\HandlesDomainActions;
 use App\Models\AssetCategory;
 use App\Models\ExpectedEquipment;
-use App\Models\User;
 use App\Services\ExpectedEquipmentService;
 use Illuminate\Http\Request;
 
@@ -22,7 +21,6 @@ class ExpectedEquipmentController extends Controller
                 ->orderBy('name')
                 ->get(),
             'categories' => AssetCategory::orderBy('name')->get(),
-            'users' => User::orderBy('name')->get(),
         ]);
     }
 

@@ -15,22 +15,17 @@ use InvalidArgumentException;
 /**
  * F13: request, approve and reject PM deferrals.
  *
- * Until authentication is wired into the prototype, local development may pick
- * an "acting as" user, matching the F17/F19 pattern. Role checks are still
+ * Actor identity always comes from the authenticated session; role checks are
  * enforced by the service.
  */
 class PmDeferralController extends Controller
 {
     public function store(Request $request, PmPlan $pmPlan, PmDeferralService $deferrals): RedirectResponse
     {
-        $rules = [
+        $data = $request->validate([
             'revised_due_at' => ['required', 'date'],
             'reason' => ['required', 'string', 'min:'.PmDeferralService::MIN_REASON_LENGTH, 'max:5000'],
-        ];
-        if (! $request->user()) {
-            $rules['acting_user_id'] = ['required', 'integer', 'exists:users,id'];
-        }
-        $data = $request->validate($rules);
+        ]);
 
         return $this->attempt(function () use ($request, $pmPlan, $deferrals, $data) {
             $deferral = $deferrals->request(
@@ -72,25 +67,18 @@ class PmDeferralController extends Controller
         });
     }
 
-    /** @return array{note?: ?string, acting_user_id?: int} */
+    /** @return array{note?: ?string} */
     private function validateDecision(Request $request): array
     {
-        $rules = ['note' => ['nullable', 'string', 'max:2000']];
-        if (! $request->user()) {
-            $rules['acting_user_id'] = ['required', 'integer', 'exists:users,id'];
-        }
-
-        return $request->validate($rules);
+        return $request->validate(['note' => ['nullable', 'string', 'max:2000']]);
     }
 
     private function actor(Request $request): User
     {
-        if ($request->user()) {
-            return $request->user();
-        }
-        abort_unless(app()->environment('local', 'testing'), 403, 'Authentication required.');
+        $actor = $request->user();
+        abort_unless($actor instanceof User, 403, 'Authentication required.');
 
-        return User::findOrFail($request->input('acting_user_id'));
+        return $actor;
     }
 
     private function attempt(callable $action): RedirectResponse

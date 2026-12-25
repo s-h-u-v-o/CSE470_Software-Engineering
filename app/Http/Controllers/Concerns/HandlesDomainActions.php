@@ -13,15 +13,13 @@ use Symfony\Component\HttpFoundation\Response;
 /** Shared by the F15/F20/F21 controllers: who is acting, and turning rule rejections into flash messages. */
 trait HandlesDomainActions
 {
-    /** Logged-in user; until login exists, local development may choose an "acting as" user. */
+    /** Resolve the actor from the authenticated session, never from request data. */
     protected function actor(Request $request): User
     {
-        if ($request->user()) {
-            return $request->user();
-        }
-        abort_unless(app()->environment('local', 'testing'), 403, 'Authentication required.');
+        $actor = $request->user();
+        abort_unless($actor instanceof User, 403, 'Authentication required.');
 
-        return User::findOrFail($request->validate(['acting_user_id' => 'required|integer|exists:users,id'])['acting_user_id']);
+        return $actor;
     }
 
     protected function attempt(callable $action, ?string $success = null)

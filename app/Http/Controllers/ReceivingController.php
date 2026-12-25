@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\User;
 use Illuminate\Http\Request;
 use App\Services\ReceivingService;
 
@@ -20,6 +21,9 @@ class ReceivingController extends Controller
      */
     public function store(Request $request, ReceivingService $service)
     {
+        $actor = $request->user();
+        abort_unless($actor instanceof User, 403, 'Authentication required.');
+
         // 1. Validate the request
         $data = $request->validate([
             'asset_category_id' => 'required|exists:asset_categories,id',
@@ -34,8 +38,7 @@ class ReceivingController extends Controller
 
         try {
             // 2. Call the service to handle business logic (duplicate check, transaction)
-            // Note: We use auth()->id() ?? 1 because you might not have authentication fully set up yet.
-            $asset = $service->receiveAsset($data, auth()->id() ?? 1);
+            $service->receiveAsset($data, (int) $actor->getKey());
             
             // 3. Redirect with success message
             return redirect()->route('assets.index')->with('success', 'Asset received successfully!');

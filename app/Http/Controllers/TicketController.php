@@ -29,7 +29,7 @@ class TicketController extends Controller
         try {
             // Fetch the actual models required by the service
             $asset = Asset::findOrFail($data['asset_id']);
-            $actor = User::findOrFail($request->input('acting_user_id', auth()->id() ?? 1));
+            $actor = $this->actor($request);
 
             // Call Member C's exact method
             $service->report($asset, $actor, $data['description'], $data['severity'] ?? null);
@@ -50,7 +50,7 @@ class TicketController extends Controller
         $request->validate(['severity' => 'required|in:critical,major,minor']);
         
         try {
-            $actor = User::findOrFail($request->input('acting_user_id', auth()->id() ?? 1));
+            $actor = $this->actor($request);
             $service->triage($ticket, $actor, $request->severity, $request->note);
             
             return back()->with('success', 'Ticket triaged successfully.');
@@ -67,12 +67,20 @@ class TicketController extends Controller
         ]);
 
         try {
-            $actor = User::findOrFail($request->input('acting_user_id', auth()->id() ?? 1));
+            $actor = $this->actor($request);
             $service->reclassify($ticket, $actor, $request->severity, $request->reason);
             
             return back()->with('success', 'Severity reclassified successfully.');
         } catch (\Exception $e) {
             return back()->with('error', $e->getMessage());
         }
+    }
+
+    private function actor(Request $request): User
+    {
+        $actor = $request->user();
+        abort_unless($actor instanceof User, 403, 'Authentication required.');
+
+        return $actor;
     }
 }

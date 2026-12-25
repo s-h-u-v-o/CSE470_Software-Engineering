@@ -68,7 +68,6 @@
                 </label>
                 <label class="text-sm text-slate-600">Called at (UTC)<br><input type="datetime-local" name="called_at" class="{{ $input }}" required></label>
                 <label class="text-sm text-slate-600 flex-1 min-w-40">Notes<br><input name="notes" class="{{ $input }} w-full"></label>
-                @include('partials.acting-user')
                 <button class="bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium py-2 px-4 rounded-lg shadow-sm">Log call</button>
             </form>
         </div>
@@ -78,7 +77,6 @@
                 @csrf
                 <label class="text-sm text-slate-600">Name<br><input name="name" class="{{ $input }}" required></label>
                 <label class="text-sm text-slate-600">Contact<br><input name="contact" class="{{ $input }}"></label>
-                @include('partials.acting-user')
                 <button class="bg-slate-800 hover:bg-slate-900 text-white text-sm font-medium py-2 px-4 rounded-lg">Add vendor</button>
             </form>
         </div>
@@ -100,7 +98,6 @@
                             @csrf
                             <input type="datetime-local" name="arrived_at" class="{{ $input }}" required>
                             <input name="technician" class="{{ $input }}" placeholder="Technician">
-                            @include('partials.acting-user')
                             <button class="bg-slate-800 hover:bg-slate-900 text-white text-sm font-medium py-1.5 px-3 rounded-lg">Record arrival</button>
                         </form>
                     @else
@@ -109,7 +106,6 @@
                             <select name="outcome" class="{{ $input }}"><option value="resolved">Resolved</option><option value="not_resolved">Not resolved</option></select>
                             <input type="datetime-local" name="closed_at" class="{{ $input }}" required>
                             <input name="notes" class="{{ $input }}" placeholder="Notes">
-                            @include('partials.acting-user')
                             <button class="bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium py-1.5 px-3 rounded-lg">Record outcome</button>
                         </form>
                     @endif

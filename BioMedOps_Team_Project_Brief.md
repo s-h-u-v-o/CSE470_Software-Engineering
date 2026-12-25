@@ -286,7 +286,7 @@ Each rule needs positive and negative test cases and a message naming the releva
 | G9 | Repeated failures (configurable threshold; initial default 3 tickets on an asset within a rolling 90-day window, using `occurred_at`) have no corrective action covering the current ticket cohort | Requires F23 corrective-action workflow; enabled when F23 is delivered and tested |
 | G10 | Operator authorization is expired or invalid while the operator is rostered for the asset category | Core |
 
-**Important dependency rule:** F25 is the gap-detection framework. G1, G3, G7 and G8 are the initial rules; G9 is enabled after the F23 corrective-action workflow is implemented and tested. Add G2, G4, G5, G6 and G10 only after their required modules are implemented and tested. Do not claim all G1–G10 are complete when their dependencies are absent.
+**Important dependency rule:** Enable each rule only after its dependency is implemented and tested. The current detector enables G1–G10; G6 uses the extended F24 calibration/safety record surface, while legacy F13 records remain valid for PM-deferral checks. Keep this enabled-rule list aligned with tested behavior and do not claim untested acceptance criteria.
 
 For every active code, the result names the exact records involved, the condition that failed and a suggested next review step. A missing record is not automatically evidence of a physical equipment discrepancy.
 
@@ -372,9 +372,9 @@ These are candidates for faculty approval. The professor may merge related items
 
 | ID | Feature | Acceptance criterion |
 |---|---|---|
-| F24 | Calibration/safety-check records with certificate hash | Record stores readings, result, certificate sha256. Missing or altered file detected. |
-| F25 | Gap detection engine (staged G1-G10 rules) | G1, G3, G7 and G8 are initially enabled; G9 is enabled after F23 is delivered and tested. Every enabled rule fires on positive cases and stays silent on negative cases. G8 checks contradictory source records rather than a cached readiness value. G2, G4, G5, G6 and G10 are enabled only after their dependencies are delivered. Messages name the records involved. |
-| F26 | Audit trail viewer and chain verification | Authorized users inspect events. Verification reports the first broken link. |
+| F24 | Calibration/safety-check records with certificate hash | Authorized engineers/supervisors can save readings, result and a private PDF/JPEG/PNG certificate with its SHA-256 hash. The hash is appended to the audit chain in the same database transaction. Missing or altered files are reported and cannot be downloaded as verified certificates; legacy F13 records remain compatible. |
+| F25 | Gap detection engine (G1-G10 rules) | Enable each rule only when its dependency is delivered and tested. Current enabled rules: G1-G10, including G6 on F24 calibration/safety validity records. Every enabled rule fires on positive cases and stays silent on negative cases. G8 checks contradictory source records rather than a cached readiness value. Messages name the records involved. Findings are viewable, persist across scans, and resolve/reopen with source-record changes. |
+| F26 | Audit trail viewer and chain verification | Authorized users inspect events and verification reports the first broken link. Asset hold, checklist, downtime, calibration and PM plan writes append actor-attributed audit events in the same database transaction as each change. |
 | F27 | Notifications with dedupe (optional) | In-app reminders for due or breached items. Repeats suppressed. |
 | F28 | Spreadsheet import wizard (optional) | Column mapping, preview, row-level errors, no duplicate or partial posting. |
 
@@ -384,7 +384,7 @@ These are candidates for faculty approval. The professor may merge related items
 **Secondary (11):** F04, F13, F14, F15, F19, F20, F21, F22, F23, F24, F26.
 **Optional (4):** F06, F07, F27, F28.
 
-The core gap detector must not claim G2, G4 or G6 until their dependencies exist. G9 is enabled only with the implemented and tested F23 workflow. “Core” means the first implementation tier, not permission to skip its acceptance tests.
+G6 must remain tied to F24 calibration/safety validity records. G2, G4 and G9 are enabled only with their implemented and tested dependencies. “Core” means the first implementation tier, not permission to skip its acceptance tests.
 
 Stretch (not candidates): repair-versus-replace decision-support flag, department impact report. Only if all else is done.
 
