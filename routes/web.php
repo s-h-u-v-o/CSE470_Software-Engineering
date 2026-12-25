@@ -2,11 +2,14 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\AuditController;
 use App\Http\Controllers\AssetController;
+use App\Http\Controllers\CalibrationController;
 use App\Http\Controllers\CorrectiveActionController;
 use App\Http\Controllers\CustodyTransferController;
 use App\Http\Controllers\EscalationController;
 use App\Http\Controllers\ExpectedEquipmentController;
+use App\Http\Controllers\GapFindingController;
 use App\Http\Controllers\OperatorController;
 use App\Http\Controllers\PmBookingController;
 use App\Http\Controllers\PmController;
@@ -45,6 +48,8 @@ Route::middleware('auth')->group(function () {
     // --- Asset Routes (F01, F03) ---
     Route::get('/assets', [AssetController::class, 'index'])->name('assets.index');
     Route::get('/assets/{asset}', [AssetController::class, 'show'])->name('assets.show');
+    Route::post('/assets/{asset}/calibration-records', [CalibrationController::class, 'store'])->name('calibration-records.store');
+    Route::get('/assets/{asset}/calibration-records/{calibrationRecord}/certificate', [CalibrationController::class, 'download'])->name('calibration-records.download');
     Route::post('/assets/{asset}/transition', [AssetController::class, 'transition'])->name('assets.transition');
     Route::post('/assets/{asset}/checklist', [AssetController::class, 'addChecklistItem'])->name('assets.checklist.add');
     Route::post('/assets/{asset}/checklist/{checklist}/toggle', [AssetController::class, 'toggleChecklistItem'])->name('assets.checklist.toggle');
@@ -78,8 +83,11 @@ Route::middleware('auth')->group(function () {
     Route::post('/pm/deferrals/{pmDeferral}/reject', [PmDeferralController::class, 'reject'])->name('pm.deferrals.reject');
 
     // --- Corrective Actions (F23) ---
+    Route::get('/audit', [AuditController::class, 'index'])->name('audit.index');
+    Route::get('/findings', [GapFindingController::class, 'index'])->name('findings.index');
+    Route::post('/findings/scan', [GapFindingController::class, 'scan'])->name('findings.scan');
     Route::get('/corrective-actions', [CorrectiveActionController::class, 'index'])->name('corrective-actions.index');
-    Route::post('/corrective-actions/scan', [CorrectiveActionController::class, 'scan'])->name('corrective-actions.scan');
+    Route::post('/corrective-actions/scan', [GapFindingController::class, 'scan'])->name('corrective-actions.scan');
     Route::post('/corrective-actions', [CorrectiveActionController::class, 'store'])->name('corrective-actions.store');
     Route::post('/corrective-actions/{correctiveAction}/start', [CorrectiveActionController::class, 'start'])->name('corrective-actions.start');
     Route::post('/corrective-actions/{correctiveAction}/complete', [CorrectiveActionController::class, 'complete'])->name('corrective-actions.complete');

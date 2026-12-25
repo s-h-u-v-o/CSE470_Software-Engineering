@@ -119,6 +119,11 @@ class TicketService
                 'recorded_at' => $now,
             ]);
             $this->record($ticket, $reporter, 'reported', null, 'reported', null, $provisionalSeverity, 'Fault reported');
+            $this->audit->append('ticket.reported', [
+                'ticket_id' => $ticket->id,
+                'asset_id' => $ticket->asset_id,
+                'severity' => $ticket->severity,
+            ], $reporter, $ticket);
 
             return $ticket;
         });
@@ -236,6 +241,14 @@ class TicketService
             $locked->severity = $newSeverity;
             $locked->save();
             $this->record($locked, $actor, 'severity_reclassified', $locked->state, $locked->state, $from, $newSeverity, $reason);
+            $this->audit->append('ticket.severity_reclassified', [
+                'ticket_id' => $locked->id,
+                'asset_id' => $locked->asset_id,
+                'state' => $locked->state,
+                'from_severity' => $from,
+                'to_severity' => $newSeverity,
+                'reason' => $reason,
+            ], $actor, $locked);
 
             return $this->sync($ticket, $locked);
         });
@@ -314,6 +327,15 @@ class TicketService
             if (in_array($from, self::WAITING_STATES, true) && !in_array($to, self::WAITING_STATES, true)) {
                 $this->sla->endActivePause($locked, $actor, "Ticket left {$from}");
             }
+            $this->audit->append('ticket.'.$eventType, [
+                'ticket_id' => $locked->id,
+                'asset_id' => $locked->asset_id,
+                'from_state' => $from,
+                'to_state' => $to,
+                'severity' => $locked->severity,
+                'assigned_to' => $locked->assigned_to,
+                'reason' => $reason,
+            ], $actor, $locked);
 
             return $this->sync($ticket, $locked);
         });

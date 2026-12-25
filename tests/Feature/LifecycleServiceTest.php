@@ -24,7 +24,7 @@ class LifecycleServiceTest extends TestCase
             'lifecycle_state' => 'received_crated'
         ]);
 
-        $service = new LifecycleService();
+        $service = app(LifecycleService::class);
         $service->transition($asset, 'installed', $user->id);
 
         $this->assertEquals('installed', $asset->fresh()->lifecycle_state);
@@ -33,6 +33,11 @@ class LifecycleServiceTest extends TestCase
             'asset_id' => $asset->id,
             'previous_state' => 'received_crated',
             'next_state' => 'installed'
+        ]);
+        $this->assertDatabaseHas('audit_entries', [
+            'event_type' => 'asset.lifecycle_transition',
+            'actor_id' => $user->id,
+            'subject_id' => $asset->id,
         ]);
     }
 
@@ -47,7 +52,7 @@ class LifecycleServiceTest extends TestCase
             'lifecycle_state' => 'received_crated'
         ]);
 
-        $service = new LifecycleService();
+        $service = app(LifecycleService::class);
         
         $this->expectException(\Exception::class);
         $this->expectExceptionMessage("Invalid lifecycle transition from 'received_crated' to 'commissioned'.");
@@ -66,7 +71,7 @@ class LifecycleServiceTest extends TestCase
             'lifecycle_state' => 'installed' 
         ]);
 
-        $service = new LifecycleService();
+        $service = app(LifecycleService::class);
         
         $this->expectException(\Exception::class);
         $this->expectExceptionMessage("Cannot commission asset: No mandatory checklist items found.");
@@ -93,7 +98,7 @@ class LifecycleServiceTest extends TestCase
             'checked_by' => $user->id
         ]);
 
-        $service = new LifecycleService();
+        $service = app(LifecycleService::class);
         $service->transition($asset, 'commissioned', $user->id);
 
         $this->assertEquals('commissioned', $asset->fresh()->lifecycle_state);

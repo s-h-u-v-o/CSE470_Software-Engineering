@@ -9,6 +9,11 @@ class Receiving extends Model
     // This allows the ReceivingService to save these columns
     protected $fillable = ['asset_id', 'received_by', 'received_date'];
 
+    protected function casts(): array
+    {
+        return ['received_date' => 'datetime'];
+    }
+
     // Relationship to the Asset
     public function asset()
     {

@@ -27,6 +27,10 @@ use Illuminate\Support\Facades\DB;
  */
 class SlaEngine
 {
+    public function __construct(private AuditChainService $audit)
+    {
+    }
+
     public const PAUSE_REASONS = [
         'parts_on_order' => 'Spare parts on order',
         'vendor_visit_pending' => 'Vendor engineer visit pending',
@@ -70,6 +74,12 @@ class SlaEngine
                 'paused_by_role' => Role::of($actor),
             ]);
             $this->record($locked, $actor, 'sla_paused', $reasonCode . ($note ? ": {$note}" : ''));
+            $this->audit->append('sla.paused', [
+                'ticket_id' => $locked->id,
+                'pause_id' => $pause->id,
+                'reason_code' => $reasonCode,
+                'note' => $note,
+            ], $actor, $pause);
 
             return $pause;
         });
@@ -108,6 +118,11 @@ class SlaEngine
             'resume_reason' => $reason,
         ]);
         $this->record($lockedTicket, $actor, 'sla_resumed', $reason);
+        $this->audit->append('sla.resumed', [
+            'ticket_id' => $lockedTicket->id,
+            'pause_id' => $pause->id,
+            'reason' => $reason,
+        ], $actor, $pause);
 
         return $pause;
     }

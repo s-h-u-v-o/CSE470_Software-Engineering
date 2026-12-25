@@ -19,7 +19,7 @@ class ReceivingServiceTest extends TestCase
         $user = User::factory()->create();
         $category = AssetCategory::create(['name' => 'X-Ray']);
 
-        $service = new ReceivingService();
+        $service = app(ReceivingService::class);
         
         $asset = $service->receiveAsset([
             'asset_category_id' => $category->id,
@@ -52,6 +52,11 @@ class ReceivingServiceTest extends TestCase
             'asset_id' => $asset->id,
             'next_state' => 'received_crated',
         ]);
+        $this->assertDatabaseHas('audit_entries', [
+            'event_type' => 'asset.received',
+            'actor_id' => $user->id,
+            'subject_id' => $asset->id,
+        ]);
     }
 
     public function test_duplicate_serial_number_is_rejected()
@@ -67,7 +72,7 @@ class ReceivingServiceTest extends TestCase
             'lifecycle_state' => 'installed'
         ]);
 
-        $service = new ReceivingService();
+        $service = app(ReceivingService::class);
         
         $this->expectException(\Exception::class);
         $this->expectExceptionMessage("Duplicate serial number: SN-EXISTING-123 already exists in the system.");
@@ -82,5 +87,35 @@ class ReceivingServiceTest extends TestCase
             'start_date' => now()->format('Y-m-d'),
             'end_date' => now()->addYear()->format('Y-m-d'),
         ], $user->id);
+    }
+
+    public function test_http_receiving_attributes_the_authenticated_user_not_a_posted_user_id(): void
+    {
+        $actor = User::factory()->create();
+        $forgedActor = User::factory()->create();
+        $category = AssetCategory::create(['name' => 'Ultrasound']);
+
+        $this->actingAs($actor)->post(route('receiving.store'), [
+            'asset_category_id' => $category->id,
+            'name' => 'Ultrasound Scanner 01',
+            'serial_number' => 'SN-HTTP-RECEIVED-001',
+            'received_date' => now()->format('Y-m-d'),
+            'provider_name' => 'SonoCare',
+            'term_type' => 'warranty',
+            'start_date' => now()->format('Y-m-d'),
+            'end_date' => now()->addYear()->format('Y-m-d'),
+            'acting_user_id' => $forgedActor->id,
+        ])->assertRedirect(route('assets.index'));
+
+        $asset = Asset::query()->where('serial_number', 'SN-HTTP-RECEIVED-001')->firstOrFail();
+        $this->assertDatabaseHas('receivings', [
+            'asset_id' => $asset->id,
+            'received_by' => $actor->id,
+        ]);
+        $this->assertDatabaseHas('audit_entries', [
+            'event_type' => 'asset.received',
+            'actor_id' => $actor->id,
+            'subject_id' => $asset->id,
+        ]);
     }
 }

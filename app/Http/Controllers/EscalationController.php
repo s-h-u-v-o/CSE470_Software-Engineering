@@ -20,7 +20,6 @@ class EscalationController extends Controller
         return view('escalations.index', [
             'claimable' => Ticket::with('asset')->where('state', 'triaged')->whereNull('assigned_to')->orderBy('id')->get(),
             'escalations' => TicketEscalation::with(['ticket.asset', 'acknowledger'])->latest('escalated_at')->latest('id')->get(),
-            'users' => User::orderBy('name')->get(),
         ]);
     }
 
@@ -49,15 +48,12 @@ class EscalationController extends Controller
         });
     }
 
-    /** Logged-in user; until login exists, local development may choose an "acting as" user. */
     private function actor(Request $request): User
     {
-        if ($request->user()) {
-            return $request->user();
-        }
-        abort_unless(app()->environment('local', 'testing'), 403, 'Authentication required.');
+        $actor = $request->user();
+        abort_unless($actor instanceof User, 403, 'Authentication required.');
 
-        return User::findOrFail($request->validate(['acting_user_id' => 'required|integer|exists:users,id'])['acting_user_id']);
+        return $actor;
     }
 
     private function attempt(callable $action, ?string $success = null)

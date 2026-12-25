@@ -15,6 +15,15 @@ use LogicException;
  * The plan stores the derived `next_due_at` snapshot instead of deriving it
  * live. That is deliberate: adding a new interval version must not rewrite a
  * due date that was already computed from an older version.
+ *
+ * @property int $id
+ * @property int|null $asset_id
+ * @property int|null $asset_category_id
+ * @property string $name
+ * @property bool $is_active
+ * @property int|null $due_version_id
+ * @property Carbon|null $last_completed_at
+ * @property Carbon|null $next_due_at
  */
 class PmPlan extends Model
 {

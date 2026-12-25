@@ -6,12 +6,17 @@ use App\Models\Asset;
 use App\Models\Receiving;
 use App\Models\WarrantyTerm;
 use App\Models\StatusEvent;
+use App\Models\User;
+use App\Services\AuditChainService;
 use Illuminate\Support\Facades\DB;
 use Exception;
-use Carbon\Carbon;
 
 class ReceivingService
 {
+    public function __construct(private AuditChainService $audit)
+    {
+    }
+
     /**
      * Record the arrival of a new asset.
      */
@@ -24,6 +29,7 @@ class ReceivingService
 
         // 2. Use a transaction to ensure all records are saved together
         return DB::transaction(function () use ($data, $receivedBy) {
+            $actor = User::findOrFail($receivedBy);
             
             // Create the Asset
             $asset = Asset::create([
@@ -34,14 +40,14 @@ class ReceivingService
             ]);
 
             // Record the Receiving
-            Receiving::create([
+            $receiving = Receiving::create([
                 'asset_id' => $asset->id,
                 'received_by' => $receivedBy,
                 'received_date' => $data['received_date'] ?? now(),
             ]);
 
             // Record the Warranty / AMC Term
-            WarrantyTerm::create([
+            $warranty = WarrantyTerm::create([
                 'asset_id' => $asset->id,
                 'provider_name' => $data['provider_name'],
                 'term_type' => $data['term_type'], // 'warranty' or 'amc'
@@ -59,6 +65,13 @@ class ReceivingService
                 'actor_id' => $receivedBy,
                 'reason' => 'Asset received into inventory',
             ]);
+
+            $this->audit->append('asset.received', [
+                'asset_id' => $asset->id,
+                'receiving_id' => $receiving->id,
+                'warranty_term_id' => $warranty->id,
+                'serial_number' => $asset->serial_number,
+            ], $actor, $asset);
 
             return $asset;
         });

@@ -35,9 +35,11 @@ trait RunsProcessRaces
                 $this->markTestSkipped('RACE_DB_DATABASE must contain "race"; it is wiped by this test.');
             }
             $connection = [
-                'host' => env('RACE_DB_HOST', '127.0.0.1'), 'port' => env('RACE_DB_PORT', '3306'),
-                'database' => $database, 'username' => env('RACE_DB_USERNAME', 'biomedops_user'),
-                'password' => env('RACE_DB_PASSWORD', 'password123'),
+                'host' => env('RACE_DB_HOST', env('DB_HOST', '127.0.0.1')),
+                'port' => env('RACE_DB_PORT', env('DB_PORT', '3306')),
+                'database' => $database,
+                'username' => env('RACE_DB_USERNAME', env('DB_USERNAME', 'biomedops_user')),
+                'password' => env('RACE_DB_PASSWORD', env('DB_PASSWORD', 'password123')),
             ];
             config(['database.connections.race' => array_merge(config('database.connections.mysql'), $connection)]);
             $this->raceChildEnv = ['DB_CONNECTION' => 'mysql', 'DB_HOST' => $connection['host'], 'DB_PORT' => $connection['port'],

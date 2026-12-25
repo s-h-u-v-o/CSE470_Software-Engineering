@@ -5,10 +5,12 @@ namespace Tests\Feature;
 use App\Exceptions\TicketWorkflowException;
 use App\Models\Asset;
 use App\Models\AssetCategory;
+use App\Models\AuditEntry;
 use App\Models\Ticket;
 use App\Models\TicketEvent;
 use App\Models\User;
 use App\Services\ReadinessService;
+use App\Services\AuditChainService;
 use App\Services\TicketService;
 use App\Support\Role;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -82,6 +84,15 @@ class TicketServiceTest extends TestCase
             [null, 'reported', 'triaged', 'assigned', 'awaiting_parts', 'assigned', 'repaired', 'verified'],
             $t->events()->pluck('from_state')->all()
         );
+        $this->assertSame(
+            [
+                'ticket.reported', 'ticket.triaged', 'ticket.assigned', 'ticket.awaiting_parts',
+                'ticket.work_resumed', 'ticket.repaired', 'ticket.verified', 'ticket.closed',
+            ],
+            AuditEntry::query()->where('subject_type', Ticket::class)->where('subject_id', $t->id)
+                ->orderBy('sequence')->pluck('event_type')->all()
+        );
+        $this->assertTrue(app(AuditChainService::class)->verify()['valid']);
         $triage = $t->events()->where('event_type', 'triaged')->first();
         $this->assertSame([null, 'major', Role::ENGINEER], [$triage->from_severity, $triage->to_severity, $triage->actor_role]);
     }

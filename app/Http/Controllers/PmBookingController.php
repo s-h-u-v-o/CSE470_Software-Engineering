@@ -30,7 +30,6 @@ class PmBookingController extends Controller
                 ->latest('updated_at')->limit(25)->get(),
             'plans' => PmPlan::with(['asset', 'category'])->active()->orderBy('next_due_at')->get(),
             'engineers' => User::where('role', Role::ENGINEER)->orderBy('name')->get(),
-            'users' => User::orderBy('name')->get(),
         ]);
     }
 

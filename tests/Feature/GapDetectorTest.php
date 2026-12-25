@@ -5,14 +5,21 @@ namespace Tests\Feature;
 use App\Models\Asset;
 use App\Models\AssetCategory;
 use App\Models\AssetHold;
+use App\Models\CalibrationRecord;
 use App\Models\CommissioningChecklist;
 use App\Models\GapFinding;
+use App\Models\OperatorAuthorization;
 use App\Models\PmDeferral;
 use App\Models\PmPlan;
+use App\Models\Receiving;
+use App\Models\RosterShift;
 use App\Models\SlaPause;
+use App\Models\SlaPolicy;
 use App\Models\StatusEvent;
 use App\Models\Ticket;
+use App\Models\TicketEscalation;
 use App\Models\User;
+use App\Models\WarrantyTerm;
 use App\Services\GapDetector;
 use App\Services\Gaps\GapFindingData;
 use App\Support\Role;
@@ -46,12 +53,15 @@ class GapDetectorTest extends TestCase
 
     // ---- staging -------------------------------------------------------
 
-    public function test_g9_is_enabled_and_the_remaining_codes_report_their_dependency(): void
+    public function test_gap_rules_are_enabled_only_when_their_dependencies_are_present(): void
     {
         $result = $this->detector->detect();
 
-        $this->assertEqualsCanonicalizing(['G1', 'G3', 'G5', 'G7', 'G8', 'G9'], $result['enabled']);
-        $this->assertEqualsCanonicalizing(['G2', 'G4', 'G6', 'G10'], array_keys($result['not_enabled']));
+        $this->assertEqualsCanonicalizing(
+            ['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8', 'G9', 'G10'],
+            $result['enabled']
+        );
+        $this->assertSame([], $result['not_enabled']);
         $this->assertSame([], $result['findings']);
     }
 
@@ -59,21 +69,75 @@ class GapDetectorTest extends TestCase
 
     public function test_g1_flags_an_asset_crated_longer_than_the_threshold(): void
     {
-        $asset = $this->assetCreatedDaysAgo(31, 'received_crated');
+        $asset = $this->assetCreatedDaysAgo(1, 'received_crated');
+        $this->receiveAssetDaysAgo($asset, 31);
 
         $findings = $this->findingsFor('G1');
 
         $this->assertCount(1, $findings);
         $this->assertSame($asset->id, $findings[0]->subjectId);
         $this->assertStringContainsString("Asset #{$asset->id}", $findings[0]->message);
+        $this->assertSame(now()->subDays(31)->toIso8601String(), $findings[0]->records['since']);
     }
 
     public function test_g1_ignores_recent_crates_and_assets_that_moved_on(): void
     {
-        $this->assetCreatedDaysAgo(5, 'received_crated');
+        $recentCrate = $this->assetCreatedDaysAgo(90, 'received_crated');
+        $this->receiveAssetDaysAgo($recentCrate, 5);
         $this->assetCreatedDaysAgo(90, 'installed');
 
         $this->assertSame([], $this->findingsFor('G1'));
+    }
+
+    public function test_g1_ignores_crated_assets_without_a_receiving_record(): void
+    {
+        $this->assetCreatedDaysAgo(90, 'received_crated');
+
+        $this->assertSame([], $this->findingsFor('G1'));
+    }
+
+    // ---- G2 -------------------------------------------------------------
+
+    public function test_g2_flags_an_expired_term_on_an_uncommissioned_asset(): void
+    {
+        $asset = $this->assetCreatedDaysAgo(90, 'installed');
+        $term = $this->warrantyTerm($asset, '2026-10-01');
+
+        $findings = $this->findingsFor('G2');
+
+        $this->assertCount(1, $findings);
+        $this->assertSame($term->id, $findings[0]->subjectId);
+        $this->assertSame($asset->id, $findings[0]->records['asset_id']);
+    }
+
+    public function test_g2_flags_an_expired_term_during_an_out_of_service_hold(): void
+    {
+        $asset = $this->assetCreatedDaysAgo(90, 'commissioned');
+        $term = $this->warrantyTerm($asset, '2026-10-01');
+        AssetHold::create([
+            'asset_id' => $asset->id,
+            'type' => 'out_of_service',
+            'reason' => 'Repair',
+            'started_at' => now()->subDay(),
+            'actor_id' => $this->user->id,
+        ]);
+
+        $findings = $this->findingsFor('G2');
+
+        $this->assertCount(1, $findings);
+        $this->assertSame($term->id, $findings[0]->subjectId);
+        $this->assertTrue($findings[0]->records['out_of_service']);
+    }
+
+    public function test_g2_ignores_current_terms_and_expired_terms_on_available_assets(): void
+    {
+        $uncommissioned = $this->assetCreatedDaysAgo(90, 'installed');
+        $this->warrantyTerm($uncommissioned, '2026-12-31');
+
+        $commissioned = $this->assetCreatedDaysAgo(90, 'commissioned');
+        $this->warrantyTerm($commissioned, '2026-10-01');
+
+        $this->assertSame([], $this->findingsFor('G2'));
     }
 
     // ---- G3 -------------------------------------------------------------
@@ -95,6 +159,42 @@ class GapDetectorTest extends TestCase
         $this->ticket('closed', null, hoursAgo: 100);
 
         $this->assertSame([], $this->findingsFor('G3'));
+    }
+
+    // ---- G4 -------------------------------------------------------------
+
+    public function test_g4_flags_breached_sla_clocks_without_escalations(): void
+    {
+        $this->setMajorSlaPolicy();
+        $ticket = $this->ticket('reported', null, hoursAgo: 3);
+
+        $findings = $this->findingsFor('G4');
+
+        $this->assertCount(2, $findings);
+        $this->assertEqualsCanonicalizing(
+            [$ticket->id, $ticket->id],
+            array_map(fn ($finding) => $finding->records['ticket_id'], $findings)
+        );
+    }
+
+    public function test_g4_ignores_unbreached_clocks_and_clocks_with_escalations(): void
+    {
+        $this->setMajorSlaPolicy();
+        $this->ticket('reported', null, hoursAgo: 0);
+        $breached = $this->ticket('reported', null, hoursAgo: 3);
+        foreach (['response', 'resolution'] as $clock) {
+            TicketEscalation::create([
+                'ticket_id' => $breached->id,
+                'clock' => $clock,
+                'level' => 1,
+                'to_role' => Role::SUPERVISOR,
+                'elapsed_minutes' => 180,
+                'target_minutes' => $clock === 'response' ? 30 : 60,
+                'escalated_at' => now(),
+            ]);
+        }
+
+        $this->assertSame([], $this->findingsFor('G4'));
     }
 
     // ---- G5 -------------------------------------------------------------
@@ -192,6 +292,54 @@ class GapDetectorTest extends TestCase
         $this->overduePlan(Carbon::parse('2026-11-07 09:00:00'), active: false);
 
         $this->assertSame([], $this->findingsFor('G5'));
+    }
+
+    // ---- G6 -------------------------------------------------------------
+
+    public function test_g6_flags_a_required_check_that_is_missing_failed_or_expired(): void
+    {
+        $this->category->update(['requires_calibration' => true]);
+        $missing = $this->assetCreatedDaysAgo(1, 'commissioned');
+        $failed = $this->assetCreatedDaysAgo(1, 'commissioned');
+        $expired = $this->assetCreatedDaysAgo(1, 'commissioned');
+        $this->calibration($failed, 'safety', 'fail', null, now()->subDay());
+        $this->calibration($expired, 'calibration', 'pass', now()->subDay(), now()->subDays(30));
+
+        $findings = $this->findingsFor('G6');
+
+        $this->assertCount(3, $findings);
+        $this->assertEqualsCanonicalizing([
+            'missing_record',
+            'safety:'.$this->latestCalibration($failed)->id,
+            'calibration:'.$this->latestCalibration($expired)->id,
+        ], array_map(fn ($finding) => $finding->detail, $findings));
+        $this->assertTrue(collect($findings)->contains(
+            fn ($finding) => $finding->records['asset_id'] === $missing->id && $finding->records['calibration_record_ids'] === []
+        ));
+        $this->assertTrue(collect($findings)->contains(
+            fn ($finding) => $finding->records['asset_id'] === $failed->id && $finding->records['result'] === 'fail'
+        ));
+        $this->assertTrue(collect($findings)->contains(
+            fn ($finding) => $finding->records['asset_id'] === $expired->id
+                && $finding->records['valid_until'] !== null
+        ));
+    }
+
+    public function test_g6_ignores_a_current_passing_check_and_categories_without_the_requirement(): void
+    {
+        $this->category->update(['requires_calibration' => true]);
+        $current = $this->assetCreatedDaysAgo(1, 'commissioned');
+        $this->calibration($current, 'calibration', 'pass', now()->addDay(), now()->subDay());
+
+        $notRequired = AssetCategory::create(['name' => 'No Calibration']);
+        Asset::create([
+            'asset_category_id' => $notRequired->id,
+            'name' => 'No calibration asset',
+            'serial_number' => 'SN-NOCAL',
+            'lifecycle_state' => 'commissioned',
+        ]);
+
+        $this->assertSame([], $this->findingsFor('G6'));
     }
 
     // ---- G7 -------------------------------------------------------------
@@ -295,6 +443,45 @@ class GapDetectorTest extends TestCase
         $this->assertSame([], $this->findingsFor('G8'));
     }
 
+    // ---- G10 ------------------------------------------------------------
+
+    public function test_g10_flags_an_expired_authorization_for_a_rostered_operator(): void
+    {
+        $asset = $this->assetCreatedDaysAgo(1, 'commissioned');
+        $authorization = $this->authorization($this->user, $this->category, now()->subYear(), now()->subDay());
+        RosterShift::create([
+            'user_id' => $this->user->id,
+            'start_time' => now()->subHour(),
+            'end_time' => now()->addHour(),
+        ]);
+
+        $findings = $this->findingsFor('G10');
+
+        $this->assertCount(1, $findings);
+        $this->assertSame($authorization->id, $findings[0]->subjectId);
+        $this->assertContains($asset->id, $findings[0]->records['asset_ids']);
+    }
+
+    public function test_g10_ignores_valid_authorizations_and_operators_not_currently_rostered(): void
+    {
+        $this->assetCreatedDaysAgo(1, 'commissioned');
+        $expired = $this->authorization($this->user, $this->category, now()->subYear(), now()->subDay());
+        $this->authorization($this->user, $this->category, now()->subDay(), now()->addYear());
+        RosterShift::create([
+            'user_id' => $this->user->id,
+            'start_time' => now()->subHour(),
+            'end_time' => now()->addHour(),
+        ]);
+
+        $this->assertSame([], $this->findingsFor('G10'));
+
+        $expired->delete();
+        $this->authorization($this->user, $this->category, now()->subYear(), now()->subDay());
+        RosterShift::query()->delete();
+
+        $this->assertSame([], $this->findingsFor('G10'));
+    }
+
     // ---- scan (persistence) ----------------------------------------------
 
     public function test_scan_stores_findings_updates_them_and_resolves_them_when_fixed(): void
@@ -303,15 +490,15 @@ class GapDetectorTest extends TestCase
 
         $this->detector->scan();
         $this->detector->scan();
-        $this->assertSame(1, GapFinding::count()); // same fingerprint, not duplicated
-        $this->assertNull(GapFinding::first()->resolved_at);
+        $this->assertSame(1, GapFinding::where('code', 'G3')->count()); // same fingerprint, not duplicated
+        $this->assertNull(GapFinding::where('code', 'G3')->firstOrFail()->resolved_at);
 
         $ticket->assigned_to = $this->user->id;
         $ticket->state = 'assigned';
         $ticket->save();
         $this->detector->scan();
 
-        $this->assertNotNull(GapFinding::first()->resolved_at);
+        $this->assertNotNull(GapFinding::where('code', 'G3')->firstOrFail()->resolved_at);
     }
 
     public function test_a_resolved_finding_reopens_if_the_problem_returns(): void
@@ -323,8 +510,8 @@ class GapDetectorTest extends TestCase
         $ticket->update(['assigned_to' => null, 'state' => 'reported']);
         $this->detector->scan();
 
-        $this->assertCount(1, GapFinding::all());
-        $this->assertNull(GapFinding::first()->resolved_at);
+        $this->assertSame(1, GapFinding::where('code', 'G3')->count());
+        $this->assertNull(GapFinding::where('code', 'G3')->firstOrFail()->resolved_at);
     }
 
     // ---- helpers ---------------------------------------------------------
@@ -350,6 +537,65 @@ class GapDetectorTest extends TestCase
         $asset->save();
 
         return $asset;
+    }
+
+    private function receiveAssetDaysAgo(Asset $asset, int $days): void
+    {
+        Receiving::create([
+            'asset_id' => $asset->id,
+            'received_by' => $this->user->id,
+            'received_date' => now()->subDays($days),
+        ]);
+    }
+
+    private function warrantyTerm(Asset $asset, string $endDate): WarrantyTerm
+    {
+        return WarrantyTerm::create([
+            'asset_id' => $asset->id,
+            'provider_name' => 'Test Provider',
+            'term_type' => 'warranty',
+            'start_date' => '2026-01-01',
+            'end_date' => $endDate,
+        ]);
+    }
+
+    private function calibration(
+        Asset $asset,
+        string $type,
+        string $result,
+        ?Carbon $validUntil,
+        Carbon $checkedAt
+    ): CalibrationRecord {
+        return CalibrationRecord::create([
+            'asset_id' => $asset->id,
+            'check_type' => $type,
+            'checked_at' => $checkedAt,
+            'valid_until' => $validUntil,
+            'result' => $result,
+        ]);
+    }
+
+    private function latestCalibration(Asset $asset): CalibrationRecord
+    {
+        return CalibrationRecord::where('asset_id', $asset->id)->latest('checked_at')->firstOrFail();
+    }
+
+    private function authorization(User $user, AssetCategory $category, Carbon $validFrom, Carbon $validTo): OperatorAuthorization
+    {
+        return OperatorAuthorization::create([
+            'user_id' => $user->id,
+            'asset_category_id' => $category->id,
+            'valid_from' => $validFrom,
+            'valid_to' => $validTo,
+        ]);
+    }
+
+    private function setMajorSlaPolicy(): void
+    {
+        SlaPolicy::updateOrCreate(
+            ['severity' => 'major'],
+            ['response_minutes' => 30, 'resolution_minutes' => 60, 'pause_allowed' => true]
+        );
     }
 
     private function overduePlan(Carbon $dueAt, bool $active = true): PmPlan

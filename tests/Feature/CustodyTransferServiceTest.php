@@ -46,7 +46,7 @@ class CustodyTransferServiceTest extends TestCase
         $this->sender = $this->user(Role::STORE_KEEPER);
         $this->receiver = $this->user(Role::ENGINEER);
         $this->outsider = $this->user(Role::DEPARTMENT_USER);
-        $this->withoutMiddleware(\Illuminate\Auth\Middleware\Authenticate::class);
+        $this->actingAs($this->storeKeeper);
     }
 
     protected function tearDown(): void
@@ -177,18 +177,21 @@ class CustodyTransferServiceTest extends TestCase
             'asset_id' => $this->asset->id,
             'from_user_id' => $this->sender->id,
             'to_user_id' => $this->receiver->id,
-            'acting_user_id' => $this->storeKeeper->id,
+            'acting_user_id' => $this->outsider->id,
         ])->assertSessionHas('success');
 
         $transfer = CustodyTransfer::sole();
+        $this->assertSame($this->storeKeeper->id, (int) $transfer->created_by);
 
+        $this->actingAs($this->outsider);
         $this->post(route('custody-transfers.sender-confirm', $transfer), [
             'acting_user_id' => $this->sender->id,
-        ])->assertSessionHas('success');
+        ])->assertSessionHas('error');
 
-        $this->post(route('custody-transfers.receiver-confirm', $transfer), [
-            'acting_user_id' => $this->receiver->id,
-        ])->assertSessionHas('success');
+        $this->actingAs($this->sender);
+        $this->post(route('custody-transfers.sender-confirm', $transfer))->assertSessionHas('success');
+        $this->actingAs($this->receiver);
+        $this->post(route('custody-transfers.receiver-confirm', $transfer))->assertSessionHas('success');
 
         $this->assertSame(CustodyTransfer::STATUS_COMPLETED, $transfer->fresh()->status);
         $this->assertSame($this->receiver->id, (int) $this->asset->fresh()->custodian_id);

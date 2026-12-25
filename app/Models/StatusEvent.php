@@ -4,6 +4,16 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 
+/**
+ * @property int $id
+ * @property int $asset_id
+ * @property string|null $cause_type
+ * @property string|null $downtime_action
+ * @property string|null $cause_key
+ * @property int|null $ticket_id
+ * @property int|null $actor_id
+ * @property string|null $reason
+ */
 class StatusEvent extends Model
 {
     // This allows the LifecycleService to save data into these columns

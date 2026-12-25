@@ -4,17 +4,6 @@
 @section('title', 'Claims & Escalations')
 @section('header', 'Claims & Escalations')
 
-@php
-    $actorSelect = function () use ($users) {
-        if (auth()->check()) return '';
-        $html = '<select name="acting_user_id" class="rounded-lg border-slate-300 text-sm">';
-        foreach ($users as $u) {
-            $html .= '<option value="' . $u->id . '">' . e($u->name) . ' (' . e(str_replace('_', ' ', $u->role)) . ')</option>';
-        }
-        return $html . '</select>';
-    };
-@endphp
-
 @section('content')
 <div class="space-y-8">
     <!-- Claim Queue -->
@@ -38,7 +27,6 @@
                     </div>
                     <form action="{{ route('tickets.claim', $ticket) }}" method="POST" class="flex items-center space-x-2">
                         @csrf
-                        {!! $actorSelect() !!}
                         <button type="submit" class="bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium py-2 px-4 rounded-lg shadow-sm">Claim</button>
                     </form>
                 </div>
@@ -57,7 +45,6 @@
             </div>
             <form action="{{ route('escalations.sweep') }}" method="POST">
                 @csrf
-                {!! $actorSelect() !!}
                 <button type="submit" class="bg-rose-600 hover:bg-rose-700 text-white text-sm font-medium py-2 px-4 rounded-lg shadow-sm">Check for Breaches</button>
             </form>
         </div>
@@ -90,7 +77,6 @@
                             @else
                                 <form action="{{ route('escalations.acknowledge', $e) }}" method="POST" class="flex items-center space-x-2">
                                     @csrf
-                                    {!! $actorSelect() !!}
                                     <button type="submit" class="text-teal-600 hover:text-teal-800 font-medium">Acknowledge</button>
                                 </form>
                             @endif

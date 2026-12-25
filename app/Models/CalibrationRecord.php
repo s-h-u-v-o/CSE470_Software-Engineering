@@ -5,13 +5,19 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
+use RuntimeException;
 
 /**
- * F13 dependency: the minimal calibration/safety validity record.
+ * F24 calibration/safety record and certificate integrity metadata.
  *
- * F24 will extend this with readings, certificate upload and SHA-256 checks.
- * F13 only needs the result and the validity window to decide whether a PM
- * deferral may be approved.
+ * @property int $id
+ * @property int $asset_id
+ * @property string $check_type
+ * @property string $result
+ * @property Carbon|null $valid_until
+ * @property string|null $certificate_path
+ * @property string|null $certificate_sha256
  */
 class CalibrationRecord extends Model
 {
@@ -22,6 +28,9 @@ class CalibrationRecord extends Model
         'valid_until',
         'result',
         'notes',
+        'readings',
+        'certificate_path',
+        'certificate_sha256',
         'created_by',
     ];
 
@@ -30,6 +39,7 @@ class CalibrationRecord extends Model
         return [
             'checked_at' => 'datetime',
             'valid_until' => 'datetime',
+            'readings' => 'array',
         ];
     }
 
@@ -41,6 +51,34 @@ class CalibrationRecord extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function certificateVerification(): array
+    {
+        if (!$this->certificate_path || !$this->certificate_sha256) {
+            return ['status' => 'missing', 'actual_sha256' => null];
+        }
+
+        $expectedPrefix = "calibration-certificates/{$this->asset_id}/";
+        if (!str_starts_with($this->certificate_path, $expectedPrefix)
+            || str_contains($this->certificate_path, '..')) {
+            return ['status' => 'invalid_reference', 'actual_sha256' => null];
+        }
+
+        $disk = Storage::disk('local');
+        if (!$disk->exists($this->certificate_path)) {
+            return ['status' => 'missing', 'actual_sha256' => null];
+        }
+
+        $actualHash = hash_file('sha256', $disk->path($this->certificate_path));
+        if ($actualHash === false) {
+            throw new RuntimeException("Unable to read calibration certificate for record #{$this->id}.");
+        }
+
+        return [
+            'status' => hash_equals($this->certificate_sha256, $actualHash) ? 'verified' : 'altered',
+            'actual_sha256' => $actualHash,
+        ];
     }
 
     public function isFailed(): bool

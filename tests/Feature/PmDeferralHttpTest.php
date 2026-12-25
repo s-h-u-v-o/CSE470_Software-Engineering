@@ -43,7 +43,7 @@ class PmDeferralHttpTest extends TestCase
         ]);
         $this->engineer = User::factory()->create(['role' => Role::ENGINEER]);
         $this->supervisor = User::factory()->create(['role' => Role::SUPERVISOR]);
-        $this->withoutMiddleware(\Illuminate\Auth\Middleware\Authenticate::class);
+        $this->actingAs($this->engineer);
     }
 
     protected function tearDown(): void
@@ -70,7 +70,7 @@ class PmDeferralHttpTest extends TestCase
         $response = $this->from(route('pm.plans'))->post(route('pm.deferrals.store', $plan), [
             'revised_due_at' => '2026-12-27 10:00:00',
             'reason' => 'Spare parts are delayed by the vendor.',
-            'acting_user_id' => $this->engineer->id,
+            'acting_user_id' => $this->supervisor->id,
         ]);
 
         $response->assertRedirect(route('pm.plans'));
@@ -105,8 +105,9 @@ class PmDeferralHttpTest extends TestCase
         $plan = $this->plan();
         $deferral = $this->request($plan);
 
+        $this->actingAs($this->supervisor);
         $response = $this->from(route('pm.plans'))->post(route('pm.deferrals.approve', $deferral), [
-            'acting_user_id' => $this->supervisor->id,
+            'acting_user_id' => $this->engineer->id,
             'note' => 'Vendor visit confirmed.',
         ]);
 
@@ -131,8 +132,9 @@ class PmDeferralHttpTest extends TestCase
         $plan = $this->plan();
         $deferral = $this->request($plan);
 
+        $this->actingAs($this->supervisor);
         $response = $this->from(route('pm.plans'))->post(route('pm.deferrals.reject', $deferral), [
-            'acting_user_id' => $this->supervisor->id,
+            'acting_user_id' => $this->engineer->id,
             'note' => 'Parts arrived early.',
         ]);
 
@@ -149,8 +151,9 @@ class PmDeferralHttpTest extends TestCase
         $plan = $this->plan();
         $deferral = $this->request($plan);
 
+        $this->actingAs($this->engineer);
         $response = $this->from(route('pm.plans'))->post(route('pm.deferrals.approve', $deferral), [
-            'acting_user_id' => $this->engineer->id,
+            'acting_user_id' => $this->supervisor->id,
         ]);
 
         $response->assertRedirect(route('pm.plans'));
@@ -168,6 +171,7 @@ class PmDeferralHttpTest extends TestCase
             'Supervisor files the request in this scenario.',
         );
 
+        $this->actingAs($this->supervisor);
         $response = $this->from(route('pm.plans'))->post(route('pm.deferrals.approve', $deferral), [
             'acting_user_id' => $this->supervisor->id,
         ]);
@@ -183,6 +187,7 @@ class PmDeferralHttpTest extends TestCase
         $deferral = $this->request($plan);
         $this->calibration('fail');
 
+        $this->actingAs($this->supervisor);
         $response = $this->from(route('pm.plans'))->post(route('pm.deferrals.approve', $deferral), [
             'acting_user_id' => $this->supervisor->id,
         ]);
@@ -200,7 +205,6 @@ class PmDeferralHttpTest extends TestCase
         $response = $this->from(route('pm.plans'))->post(route('pm.deferrals.store', $plan), [
             'revised_due_at' => '2026-12-19 10:00:00',
             'reason' => 'This date is earlier than the original due date.',
-            'acting_user_id' => $this->engineer->id,
         ]);
 
         $response->assertRedirect(route('pm.plans'));
@@ -215,7 +219,6 @@ class PmDeferralHttpTest extends TestCase
         $response = $this->from(route('pm.plans'))->post(route('pm.deferrals.store', $plan), [
             'revised_due_at' => '2026-12-27 10:00:00',
             'reason' => 'short',
-            'acting_user_id' => $this->engineer->id,
         ]);
 
         $response->assertSessionHasErrors('reason');

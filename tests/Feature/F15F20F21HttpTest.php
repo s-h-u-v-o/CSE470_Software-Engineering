@@ -38,7 +38,7 @@ class F15F20F21HttpTest extends TestCase
             'serial_number' => 'US-HTTP-4', 'lifecycle_state' => 'commissioned']);
         $this->engineer = $this->user(Role::ENGINEER);
         $this->supervisor = $this->user(Role::SUPERVISOR);
-        $this->withoutMiddleware(\Illuminate\Auth\Middleware\Authenticate::class);
+        $this->actingAs($this->supervisor);
     }
 
     protected function tearDown(): void
@@ -57,13 +57,14 @@ class F15F20F21HttpTest extends TestCase
         $this->get(route('pm.bookings'))->assertOk()->assertSee('Book a PM slot')->assertSee('US 04 PM');
 
         $this->post(route('pm.bookings.store'), ['pm_plan_id' => $plan->id, 'engineer_id' => $this->engineer->id,
-            'starts_at' => '2026-12-15T09:00', 'acting_user_id' => $this->supervisor->id])->assertSessionHas('success');
+            'starts_at' => '2026-12-15T09:00'])->assertSessionHas('success');
         $this->post(route('pm.bookings.store'), ['pm_plan_id' => $plan->id, 'engineer_id' => $this->engineer->id,
-            'starts_at' => '2026-12-15T11:00', 'acting_user_id' => $this->supervisor->id])->assertSessionHas('error');
+            'starts_at' => '2026-12-15T11:00'])->assertSessionHas('error');
 
         $booking = PmBooking::sole();
+        $this->actingAs($this->engineer);
         $this->post(route('pm.bookings.reschedule', $booking), ['starts_at' => '2026-12-15T13:00', 'reason' => 'Clinic running late',
-            'acting_user_id' => $this->engineer->id])->assertSessionHas('success');
+            'acting_user_id' => $this->supervisor->id])->assertSessionHas('success');
         $this->get(route('pm.bookings'))->assertOk()->assertSee('moved from #' . $booking->id)->assertSee('Clinic running late');
     }
 
@@ -74,32 +75,39 @@ class F15F20F21HttpTest extends TestCase
             'description' => 'Probe cable', 'occurred_at' => now(), 'recorded_at' => now()]);
         $store = $this->user(Role::STORE_KEEPER);
 
+        $this->actingAs($this->engineer);
         $this->get(route('parts.index'))->assertOk()->assertSee('Request a part');
         $this->post(route('parts.store'), ['ticket_id' => $ticket->id, 'part_name' => 'Probe cable', 'quantity' => 1,
-            'reason' => 'Insulation cracked', 'acting_user_id' => $this->engineer->id])->assertSessionHas('success');
+            'reason' => 'Insulation cracked', 'acting_user_id' => $store->id])->assertSessionHas('success');
         $this->assertSame('awaiting_parts', $ticket->fresh()->state);
 
         $req = PartsRequisition::sole();
-        $this->post(route('parts.receive', $req), ['acting_user_id' => $this->user(Role::DEPARTMENT_USER)->id])->assertSessionHas('error');
-        $this->post(route('parts.receive', $req), ['note' => 'Arrived', 'acting_user_id' => $store->id])->assertSessionHas('success');
+        $departmentUser = $this->user(Role::DEPARTMENT_USER);
+        $this->actingAs($departmentUser);
+        $this->post(route('parts.receive', $req), ['acting_user_id' => $store->id])->assertSessionHas('error');
+        $this->actingAs($store);
+        $this->post(route('parts.receive', $req), ['note' => 'Arrived'])->assertSessionHas('success');
         $this->assertSame('assigned', $ticket->fresh()->state);
         $this->get(route('parts.index'))->assertOk()->assertSee('Arrived');
     }
 
     public function test_vendor_page_logs_a_visit_and_shows_the_scorecard(): void
     {
+        $this->actingAs($this->engineer);
         $this->get(route('vendors.index'))->assertOk()->assertSee('Scorecard');
-        $this->post(route('vendors.store'), ['name' => 'SonoCare', 'acting_user_id' => $this->engineer->id])->assertSessionHas('error');
-        $this->post(route('vendors.store'), ['name' => 'SonoCare', 'acting_user_id' => $this->supervisor->id])->assertSessionHas('success');
+        $this->post(route('vendors.store'), ['name' => 'SonoCare', 'acting_user_id' => $this->supervisor->id])->assertSessionHas('error');
+        $this->actingAs($this->supervisor);
+        $this->post(route('vendors.store'), ['name' => 'SonoCare', 'acting_user_id' => $this->engineer->id])->assertSessionHas('success');
 
         $vendor = Vendor::sole();
+        $this->actingAs($this->engineer);
         $this->post(route('vendors.visits.store'), ['vendor_id' => $vendor->id, 'called_at' => '2026-12-14T05:00',
-            'acting_user_id' => $this->engineer->id])->assertSessionHas('success');
+            'acting_user_id' => $this->supervisor->id])->assertSessionHas('success');
         $visit = VendorServiceLog::sole();
-        $this->post(route('vendors.visits.arrival', $visit), ['arrived_at' => '2026-12-14T06:30', 'acting_user_id' => $this->engineer->id])
+        $this->post(route('vendors.visits.arrival', $visit), ['arrived_at' => '2026-12-14T06:30'])
             ->assertSessionHas('success');
         $this->post(route('vendors.visits.outcome', $visit), ['outcome' => 'resolved', 'closed_at' => '2026-12-14T06:50',
-            'acting_user_id' => $this->engineer->id])->assertSessionHas('success');
+            'acting_user_id' => $this->supervisor->id])->assertSessionHas('success');
 
         $this->get(route('vendors.index'))->assertOk()->assertSee('SonoCare')->assertSee('1h 30m')->assertSee('Insufficient data');
     }

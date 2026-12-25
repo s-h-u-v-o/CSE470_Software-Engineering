@@ -77,15 +77,6 @@ class PmController extends Controller
         $assets = Asset::query()->orderBy('name')->get();
         $categories = AssetCategory::query()->orderBy('name')->get();
 
-        $requesters = User::query()
-            ->whereIn('role', [Role::ENGINEER, Role::SUPERVISOR, Role::ADMINISTRATOR])
-            ->orderBy('name')
-            ->get();
-        $approvers = User::query()
-            ->whereIn('role', [Role::SUPERVISOR, Role::ADMINISTRATOR])
-            ->orderBy('name')
-            ->get();
-
         $schedule = null;
         $scheduleError = null;
         try {
@@ -96,7 +87,7 @@ class PmController extends Controller
 
         return view('pm.plans', compact(
             'rows', 'summary', 'assets', 'categories', 'deferrals',
-            'blockingCalibrations', 'requesters', 'approvers', 'schedule', 'scheduleError',
+            'blockingCalibrations', 'schedule', 'scheduleError',
         ));
     }
 
@@ -105,6 +96,9 @@ class PmController extends Controller
      */
     public function store(Request $request, PmService $pmService): RedirectResponse
     {
+        $actor = $request->user();
+        abort_unless($actor instanceof User, 403);
+
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'target' => ['required', 'string', 'regex:/^(asset|category):[0-9]+$/'],
@@ -141,10 +135,11 @@ class PmController extends Controller
                 (int) $data['interval_days'],
                 $request->filled('effective_from') ? Carbon::parse($data['effective_from']) : null,
                 $request->filled('last_completed_at') ? Carbon::parse($data['last_completed_at']) : null,
-                $request->user()?->id,
+                (int) $actor->getKey(),
                 $data['notes'] ?? null,
                 (int) ($data['duration_minutes'] ?? 60),
                 (int) ($data['criticality_weight'] ?? 1),
+                $actor,
             );
         } catch (\InvalidArgumentException|\LogicException $e) {
             return back()->withInput()->with('error', $e->getMessage());
@@ -160,6 +155,9 @@ class PmController extends Controller
      */
     public function storeVersion(Request $request, PmPlan $pmPlan, PmService $pmService): RedirectResponse
     {
+        $actor = $request->user();
+        abort_unless($actor instanceof User, 403);
+
         $data = $request->validate([
             'interval_days' => ['required', 'integer', 'min:1', 'max:36500'],
             'effective_from' => ['nullable', 'date'],
@@ -171,8 +169,9 @@ class PmController extends Controller
                 $pmPlan,
                 (int) $data['interval_days'],
                 $request->filled('effective_from') ? Carbon::parse($data['effective_from']) : null,
-                $request->user()?->id,
+                (int) $actor->getKey(),
                 $data['notes'] ?? null,
+                $actor,
             );
         } catch (\InvalidArgumentException|\LogicException $e) {
             return back()->with('error', $e->getMessage());
@@ -189,6 +188,9 @@ class PmController extends Controller
      */
     public function complete(Request $request, PmPlan $pmPlan, PmService $pmService): RedirectResponse
     {
+        $actor = $request->user();
+        abort_unless($actor instanceof User, 403);
+
         $data = $request->validate([
             'completed_at' => ['nullable', 'date'],
         ]);
@@ -197,6 +199,7 @@ class PmController extends Controller
             $plan = $pmService->complete(
                 $pmPlan,
                 $request->filled('completed_at') ? Carbon::parse($data['completed_at']) : null,
+                $actor,
             );
         } catch (\InvalidArgumentException|\LogicException $e) {
             return back()->with('error', $e->getMessage());

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Exceptions\TicketWorkflowException;
 use App\Models\Asset;
+use App\Models\AuditEntry;
 use App\Models\AssetCategory;
 use App\Models\SlaPause;
 use App\Models\SlaPolicy;
@@ -216,6 +217,11 @@ class SlaEngineTest extends TestCase
         $this->assertSame([Role::SUPERVISOR, Role::SUPERVISOR], [$pause->paused_by_role, $pause->resumed_by_role]);
         $this->assertSame(['08:25', '09:25'], [$pause->paused_at->format('H:i'), $pause->resumed_at->format('H:i')]);
         $this->assertSame(['sla_paused', 'sla_resumed'], $ticket->events()->whereIn('event_type', ['sla_paused', 'sla_resumed'])->pluck('event_type')->all());
+        $this->assertSame(
+            ['sla.paused', 'sla.resumed'],
+            AuditEntry::query()->whereIn('event_type', ['sla.paused', 'sla.resumed'])
+                ->orderBy('sequence')->pluck('event_type')->all()
+        );
     }
 
     public function test_leaving_waiting_state_ends_active_pause_and_records_who(): void

@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Http\Controllers\Concerns\HandlesDomainActions;
 use App\Models\Ticket;
-use App\Models\User;
 use App\Models\Vendor;
 use App\Models\VendorServiceLog;
 use App\Services\VendorService;
@@ -28,7 +27,6 @@ class VendorController extends Controller
             'openVisits' => VendorServiceLog::with(['vendor', 'ticket'])->where('outcome', 'pending')->orderBy('called_at')->get(),
             'recentVisits' => VendorServiceLog::with(['vendor', 'ticket'])->where('outcome', '!=', 'pending')->latest('closed_at')->limit(25)->get(),
             'tickets' => Ticket::with('asset')->where('state', '!=', 'closed')->orderByDesc('id')->get(),
-            'users' => User::orderBy('name')->get(),
         ]);
     }
 

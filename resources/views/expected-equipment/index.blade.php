@@ -130,14 +130,6 @@
                     <label class="block text-sm font-medium text-slate-700">Notes</label>
                     <textarea name="notes" rows="2" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">{{ old('notes') }}</textarea>
                 </div>
-                <div>
-                    <label class="block text-sm font-medium text-slate-700">Acting as (Admin)</label>
-                    <select name="acting_user_id" required class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-                        @foreach($users as $user)
-                            <option value="{{ $user->id }}" @selected(old('acting_user_id') == $user->id)>{{ $user->name }} ({{ $user->role }})</option>
-                        @endforeach
-                    </select>
-                </div>
                 <button type="submit" class="rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white hover:bg-teal-700">Add Expected Equipment</button>
             </form>
         </div>
@@ -159,11 +151,6 @@
                             <input type="hidden" name="asset_category_id" value="{{ $entry->asset_category_id }}">
                             <textarea name="notes" rows="1" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">{{ $entry->notes }}</textarea>
                             <div class="flex items-center gap-2">
-                                <select name="acting_user_id" required class="rounded-lg border border-slate-300 px-3 py-2 text-sm">
-                                    @foreach($users as $user)
-                                        <option value="{{ $user->id }}">{{ $user->name }} ({{ $user->role }})</option>
-                                    @endforeach
-                                </select>
                                 <button type="submit" class="rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white hover:bg-blue-700">Update</button>
                             </div>
                         </form>
@@ -171,12 +158,7 @@
                         <form action="{{ route('expected-equipment.destroy', $entry) }}" method="POST" class="mt-2">
                             @csrf
                             @method('DELETE')
-                            <select name="acting_user_id" required class="rounded-lg border border-slate-300 px-3 py-2 text-sm">
-                                @foreach($users as $user)
-                                    <option value="{{ $user->id }}">{{ $user->name }} ({{ $user->role }})</option>
-                                @endforeach
-                            </select>
-                            <button type="submit" class="ml-2 rounded-lg bg-rose-600 px-3 py-2 text-xs font-medium text-white hover:bg-rose-700">Delete</button>
+                            <button type="submit" class="rounded-lg bg-rose-600 px-3 py-2 text-xs font-medium text-white hover:bg-rose-700">Delete</button>
                         </form>
                     </div>
                 @empty

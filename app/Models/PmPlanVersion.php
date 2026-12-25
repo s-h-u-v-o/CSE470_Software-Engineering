@@ -11,6 +11,12 @@ use LogicException;
  *
  * Changing an interval appends a new row. Existing rows are never edited, so
  * the interval that produced a past due date stays reconstructable.
+ *
+ * @property int $id
+ * @property int $pm_plan_id
+ * @property int $version_number
+ * @property int $interval_days
+ * @property \Illuminate\Support\Carbon $effective_from
  */
 class PmPlanVersion extends Model
 {

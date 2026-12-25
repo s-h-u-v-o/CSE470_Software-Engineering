@@ -40,7 +40,6 @@
             <label class="text-sm text-slate-600">Start (UTC)<br>
                 <input type="datetime-local" name="starts_at" value="{{ old('starts_at') }}" class="{{ $input }}" required>
             </label>
-            @include('partials.acting-user')
             <button class="bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium py-2 px-4 rounded-lg shadow-sm">Book</button>
         </form>
     </div>
@@ -71,13 +70,11 @@
                                 @endforeach
                             </select>
                             <input name="reason" class="{{ $input }}" placeholder="Reason" required>
-                            @include('partials.acting-user')
                             <button class="bg-slate-800 hover:bg-slate-900 text-white text-sm font-medium py-1.5 px-3 rounded-lg">Reschedule</button>
                         </form>
                         <form action="{{ route('pm.bookings.cancel', $b) }}" method="POST" class="flex flex-wrap items-center gap-2">
                             @csrf
                             <input name="reason" class="{{ $input }}" placeholder="Reason" required>
-                            @include('partials.acting-user')
                             <button class="bg-rose-600 hover:bg-rose-700 text-white text-sm font-medium py-1.5 px-3 rounded-lg">Cancel</button>
                         </form>
                     </div>

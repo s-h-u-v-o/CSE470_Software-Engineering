@@ -4,6 +4,13 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 
+/**
+ * @property int $id
+ * @property int $asset_id
+ * @property string $type
+ * @property string $reason
+ * @property \Illuminate\Support\Carbon|null $ended_at
+ */
 class AssetHold extends Model
 {
     protected $fillable = [
