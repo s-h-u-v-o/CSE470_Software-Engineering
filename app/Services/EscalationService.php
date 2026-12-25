@@ -6,6 +6,7 @@ use App\Exceptions\TicketWorkflowException;
 use App\Models\Ticket;
 use App\Models\TicketEscalation;
 use App\Models\User;
+use App\Support\LocksTickets;
 use App\Support\Role;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -25,6 +26,8 @@ use Illuminate\Support\Facades\DB;
  */
 class EscalationService
 {
+    use LocksTickets;
+
     public function __construct(private SlaEngine $sla, private AuditChainService $audit)
     {
     }
@@ -48,7 +51,7 @@ class EscalationService
         $now ??= now();
 
         return DB::transaction(function () use ($ticketId, $now) {
-            $ticket = Ticket::whereKey($ticketId)->lockForUpdate()->firstOrFail();
+            $ticket = $this->lockTicket($ticketId);
             if ($ticket->state === 'closed') {
                 return [];
             }
@@ -103,7 +106,7 @@ class EscalationService
     public function acknowledge(TicketEscalation $escalation, User $actor, ?string $note = null): TicketEscalation
     {
         return DB::transaction(function () use ($escalation, $actor, $note) {
-            Ticket::whereKey($escalation->ticket_id)->lockForUpdate()->firstOrFail();
+            $this->lockTicket($escalation->ticket_id);
             $locked = TicketEscalation::whereKey($escalation->id)->lockForUpdate()->firstOrFail();
 
             if (!Role::is($actor, $locked->to_role, Role::ADMINISTRATOR)) {

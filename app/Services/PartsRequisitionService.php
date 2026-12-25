@@ -6,6 +6,7 @@ use App\Exceptions\TicketWorkflowException;
 use App\Models\PartsRequisition;
 use App\Models\Ticket;
 use App\Models\User;
+use App\Support\LocksTickets;
 use App\Support\Role;
 use Illuminate\Support\Facades\DB;
 
@@ -22,6 +23,8 @@ use Illuminate\Support\Facades\DB;
  */
 class PartsRequisitionService
 {
+    use LocksTickets;
+
     public function __construct(private TicketService $tickets, private AuditChainService $audit)
     {
     }
@@ -40,7 +43,7 @@ class PartsRequisitionService
         }
 
         return DB::transaction(function () use ($ticket, $actor, $partName, $quantity, $reason, $partNumber) {
-            $locked = Ticket::whereKey($ticket->id)->lockForUpdate()->firstOrFail();
+            $locked = $this->lockTicket($ticket->id);
             if (!in_array($locked->state, ['assigned', 'awaiting_parts'], true)) {
                 throw new TicketWorkflowException(
                     "Parts can only be requested for an assigned ticket; ticket #{$locked->id} is '{$locked->state}'."
@@ -88,7 +91,7 @@ class PartsRequisitionService
     private function close(PartsRequisition $requisition, User $actor, string $status, ?string $note, string $auditType): PartsRequisition
     {
         return DB::transaction(function () use ($requisition, $actor, $status, $note, $auditType) {
-            $ticket = Ticket::whereKey($requisition->ticket_id)->lockForUpdate()->firstOrFail();
+            $ticket = $this->lockTicket($requisition->ticket_id);
             $locked = PartsRequisition::whereKey($requisition->id)->lockForUpdate()->firstOrFail();
 
             if (!$locked->isOpen()) {

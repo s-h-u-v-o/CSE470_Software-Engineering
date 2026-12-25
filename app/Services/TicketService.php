@@ -9,6 +9,7 @@ use App\Models\PartsRequisition;
 use App\Models\Ticket;
 use App\Models\TicketEvent;
 use App\Models\User;
+use App\Support\LocksTickets;
 use App\Support\RetriesLockConflicts;
 use App\Support\Role;
 use App\Support\SeverityChange;
@@ -24,6 +25,7 @@ use Illuminate\Support\Facades\DB;
  */
 class TicketService
 {
+    use LocksTickets;
     use RetriesLockConflicts;
 
     public const SEVERITIES = ['critical', 'major', 'minor'];
@@ -64,7 +66,7 @@ class TicketService
         Role::require($engineer, 'claim tickets', Role::ENGINEER);
 
         return $this->retryOnLockConflict(fn () => DB::transaction(function () use ($ticket, $engineer) {
-            $locked = $this->lock($ticket);
+            $locked = $this->lockTicket($ticket->id);
 
             if ($locked->assigned_to !== null) {
                 throw new TicketClaimRejected($locked->assigned_to === $engineer->id
@@ -227,7 +229,7 @@ class TicketService
         }
 
         return DB::transaction(function () use ($ticket, $actor, $newSeverity, $reason) {
-            $locked = $this->lock($ticket);
+            $locked = $this->lockTicket($ticket->id);
             if ($locked->state === 'closed') {
                 throw new TicketWorkflowException("Ticket #{$locked->id} is closed and immutable.");
             }
@@ -302,7 +304,7 @@ class TicketService
     private function move(Ticket $ticket, User $actor, string $to, string $eventType, ?string $reason, ?callable $mutate = null, ?array $requireFrom = null): Ticket
     {
         return DB::transaction(function () use ($ticket, $actor, $to, $eventType, $reason, $mutate, $requireFrom) {
-            $locked = $this->lock($ticket);
+            $locked = $this->lockTicket($ticket->id);
             $from = $locked->state;
 
             if ($from === 'closed') {
@@ -351,10 +353,6 @@ class TicketService
         }
     }
 
-    private function lock(Ticket $ticket): Ticket
-    {
-        return Ticket::whereKey($ticket->id)->lockForUpdate()->firstOrFail();
-    }
 
     /** Keep the caller's instance in step with the persisted row. */
     private function sync(Ticket $ticket, Ticket $locked): Ticket

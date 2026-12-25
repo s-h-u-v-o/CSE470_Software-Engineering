@@ -6,6 +6,7 @@ use App\Exceptions\VendorLogRejected;
 use App\Models\Ticket;
 use App\Models\Vendor;
 use App\Models\VendorServiceLog;
+use App\Support\LocksTickets;
 use App\Support\Role;
 use App\Models\User;
 use Carbon\CarbonInterface;
@@ -27,6 +28,8 @@ use Illuminate\Support\Facades\DB;
  */
 class VendorService
 {
+    use LocksTickets;
+
     public const OUTCOMES = ['resolved', 'not_resolved'];
 
     public function __construct(private AuditChainService $audit)
@@ -63,7 +66,7 @@ class VendorService
 
         return DB::transaction(function () use ($vendor, $actor, $called, $ticket, $notes) {
             if ($ticket) {
-                Ticket::whereKey($ticket->id)->lockForUpdate()->firstOrFail();
+                $this->lockTicket($ticket->id);
             }
             $log = VendorServiceLog::create([
                 'vendor_id' => $vendor->id,

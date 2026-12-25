@@ -8,6 +8,7 @@ use App\Models\SlaPolicy;
 use App\Models\Ticket;
 use App\Models\TicketEvent;
 use App\Models\User;
+use App\Support\LocksTickets;
 use App\Support\Role;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
@@ -27,6 +28,8 @@ use Illuminate\Support\Facades\DB;
  */
 class SlaEngine
 {
+    use LocksTickets;
+
     public function __construct(private AuditChainService $audit)
     {
     }
@@ -46,7 +49,7 @@ class SlaEngine
         }
 
         return DB::transaction(function () use ($ticket, $actor, $reasonCode, $note) {
-            $locked = Ticket::whereKey($ticket->id)->lockForUpdate()->firstOrFail();
+            $locked = $this->lockTicket($ticket->id);
 
             if (!in_array($locked->state, TicketService::WAITING_STATES, true)) {
                 throw new TicketWorkflowException(
@@ -90,7 +93,7 @@ class SlaEngine
         Role::require($actor, 'resume an SLA clock', Role::SUPERVISOR);
 
         return DB::transaction(function () use ($ticket, $actor, $note) {
-            $locked = Ticket::whereKey($ticket->id)->lockForUpdate()->firstOrFail();
+            $locked = $this->lockTicket($ticket->id);
             $pause = $this->endActivePause($locked, $actor, $note ?? 'Resumed by supervisor');
             if (!$pause) {
                 throw new TicketWorkflowException("Ticket #{$locked->id} has no active SLA pause to resume.");
