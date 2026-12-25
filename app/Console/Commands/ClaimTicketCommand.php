@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Console\Commands\Concerns\WaitsForStartSignal;
 use App\Exceptions\TicketWorkflowException;
 use App\Models\Ticket;
 use App\Models\User;
@@ -16,6 +17,8 @@ use Illuminate\Console\Command;
  */
 class ClaimTicketCommand extends Command
 {
+    use WaitsForStartSignal;
+
     protected $signature = 'tickets:claim {ticket : Ticket id} {engineer : Engineer user id}
         {--start-at= : Unix time (float) to wait for, so racing processes start together}';
 
@@ -23,11 +26,7 @@ class ClaimTicketCommand extends Command
 
     public function handle(TicketService $tickets): int
     {
-        if ($startAt = (float) $this->option('start-at')) {
-            while (($wait = $startAt - microtime(true)) > 0) {
-                usleep((int) min($wait * 1_000_000, 50_000));
-            }
-        }
+        $this->waitForStartSignal();
 
         try {
             $ticket = $tickets->claim(
