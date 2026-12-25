@@ -35,6 +35,9 @@ class SlaEngine
     {
     }
 
+    /** The two SLA clocks every ticket has, in the order they are reported. */
+    public const CLOCKS = ['response', 'resolution'];
+
     public const PAUSE_REASONS = [
         'parts_on_order' => 'Spare parts on order',
         'vendor_visit_pending' => 'Vendor engineer visit pending',
