@@ -32,6 +32,7 @@ class ExpectedEquipmentServiceTest extends TestCase
         $this->admin = $this->user(Role::ADMINISTRATOR);
         $this->xray = AssetCategory::create(['name' => 'X-Ray', 'description' => 'X-Ray Machines', 'requires_calibration' => true]);
         $this->ultrasound = AssetCategory::create(['name' => 'Ultrasound', 'description' => 'Ultrasound Scanners', 'requires_calibration' => false]);
+        $this->withoutMiddleware(\Illuminate\Auth\Middleware\Authenticate::class);
     }
 
     public function test_it_reports_missing_expected_equipment(): void

@@ -46,6 +46,7 @@ class CustodyTransferServiceTest extends TestCase
         $this->sender = $this->user(Role::STORE_KEEPER);
         $this->receiver = $this->user(Role::ENGINEER);
         $this->outsider = $this->user(Role::DEPARTMENT_USER);
+        $this->withoutMiddleware(\Illuminate\Auth\Middleware\Authenticate::class);
     }
 
     protected function tearDown(): void

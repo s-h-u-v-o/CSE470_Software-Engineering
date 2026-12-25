@@ -7,7 +7,7 @@
 @php
     $humanize = function (?int $minutes): string {
         if ($minutes === null) {
-            return 'Ã¢â‚¬â€';
+            return '—';
         }
 
         $m = abs($minutes);
@@ -83,7 +83,7 @@
     <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div class="flex flex-col gap-2 border-b border-slate-200 pb-4 sm:flex-row sm:items-start sm:justify-between">
             <div>
-                <h3 class="text-lg font-semibold text-slate-800">F14 â€” PM scheduler (weighted tardiness)</h3>
+                <h3 class="text-lg font-semibold text-slate-800">F14 &mdash; PM scheduler (weighted tardiness)</h3>
                 <p class="mt-1 text-sm text-slate-500">
                     Schedules active PM plans with a due date. Objective: minimize
                     <span class="font-medium">total weighted tardiness</span>
@@ -242,7 +242,7 @@
                         <p class="font-medium text-slate-700">Engineers considered ({{ count($schedule['engineers']) }})</p>
                         <ul class="mt-1 list-disc pl-5">
                             @forelse($schedule['engineers'] as $eng)
-                                <li>{{ $eng['name'] }} â€” categories: {{ implode(', ', $eng['category_names'] ?: ['none']) }}; available {{ $eng['available_minutes'] }} min in horizon.</li>
+                                <li>{{ $eng['name'] }} — categories: {{ implode(', ', $eng['category_names'] ?: ['none']) }}; available {{ $eng['available_minutes'] }} min in horizon.</li>
                             @empty
                                 <li>No biomedical engineers found.</li>
                             @endforelse
@@ -386,7 +386,7 @@
                             <td class="px-6 py-4">
                                 @if($version)
                                     <div class="text-sm font-medium text-slate-800">
-                                        v{{ $version->version_number }} Ã‚Â· {{ $version->interval_days }} days
+                                        v{{ $version->version_number }} &middot; {{ $version->interval_days }} days
                                     </div>
                                     <div class="text-xs text-slate-500">
                                         effective {{ $version->effective_from->format('M d, Y H:i') }}
@@ -413,9 +413,9 @@
 
                             <td class="px-6 py-4 text-sm text-slate-700">
                                 @if($due)
-                                    <div>v{{ $due->version_number }} Ã‚Â· {{ $due->interval_days }} days</div>
+                                    <div>v{{ $due->version_number }} &middot; {{ $due->interval_days }} days</div>
                                 @else
-                                    <span class="text-slate-400">Ã¢â‚¬â€</span>
+                                    <span class="text-slate-400">&mdash;</span>
                                 @endif
                             </td>
 
@@ -546,7 +546,7 @@
                         <div class="mt-3 rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">
                             <span class="font-medium">Active deferral:</span>
                             original {{ $deferral['active']->original_due_at->format('M d, Y H:i') }}
-                            Ã¢â€ â€™ revised {{ $deferral['active']->approved_revised_due_at->format('M d, Y H:i') }}.
+                            &rarr; revised {{ $deferral['active']->approved_revised_due_at->format('M d, Y H:i') }}.
                             Approved by {{ $deferral['active']->decider?->name ?? 'unknown' }}
                             at {{ $deferral['active']->decided_at?->format('M d, Y H:i') }}.
                         </div>
@@ -609,9 +609,9 @@
                                         </div>
                                         <div class="mt-1">
                                             Original {{ $history->original_due_at->format('M d, Y H:i') }}
-                                            Ã‚Â· requested {{ $history->requested_revised_due_at->format('M d, Y H:i') }}
+                                            · requested {{ $history->requested_revised_due_at->format('M d, Y H:i') }}
                                             @if($history->isApproved() && $history->approved_revised_due_at)
-                                                Ã‚Â· approved {{ $history->approved_revised_due_at->format('M d, Y H:i') }}
+                                                · approved {{ $history->approved_revised_due_at->format('M d, Y H:i') }}
                                             @endif
                                         </div>
                                         <div class="mt-1">Reason: {{ $history->reason }}</div>
@@ -621,7 +621,7 @@
                                                 by {{ $history->decider?->name ?? 'unknown' }}
                                                 at {{ $history->decided_at->format('M d, Y H:i') }}
                                                 @if($history->decision_note)
-                                                    Ã¢â‚¬â€ {{ $history->decision_note }}
+                                                    — {{ $history->decision_note }}
                                                 @endif
                                             </div>
                                         @endif
@@ -638,10 +638,10 @@
                         @foreach($plan->versions as $planVersion)
                             <li>
                                 <span class="font-medium text-slate-800">v{{ $planVersion->version_number }}</span>
-                                Ã‚Â· {{ $planVersion->interval_days }} days
-                                Ã‚Â· effective {{ $planVersion->effective_from->format('M d, Y H:i') }}
+                                · {{ $planVersion->interval_days }} days
+                                · effective {{ $planVersion->effective_from->format('M d, Y H:i') }}
                                 @if($planVersion->notes)
-                                    <span class="text-slate-500">Ã¢â‚¬â€ {{ $planVersion->notes }}</span>
+                                    <span class="text-slate-500">— {{ $planVersion->notes }}</span>
                                 @endif
                             </li>
                         @endforeach
@@ -682,7 +682,7 @@
                             </div>
                             <p class="mt-1 text-sm text-slate-600">
                                 {{ $deferral->plan?->name ?? 'Plan removed' }}
-                                Ã‚Â· {{ $deferral->plan?->targetLabel() ?? 'unknown target' }}
+                                &middot; {{ $deferral->plan?->targetLabel() ?? 'unknown target' }}
                             </p>
                         </div>
                         <p class="text-xs text-slate-500">
@@ -702,7 +702,7 @@
                         </div>
                         <div>
                             <div class="text-xs uppercase tracking-wide text-slate-400">Approved revised</div>
-                            <div class="font-medium">{{ $deferral->approved_revised_due_at?->format('M d, Y H:i') ?? 'Ã¢â‚¬â€' }}</div>
+                            <div class="font-medium">{{ $deferral->approved_revised_due_at?->format('M d, Y H:i') ?? '—' }}</div>
                         </div>
                     </div>
 
@@ -714,7 +714,7 @@
                             by {{ $deferral->decider?->name ?? 'unknown' }}
                             at {{ $deferral->decided_at->format('M d, Y H:i') }}
                             @if($deferral->decision_note)
-                                Ã‚Â· {{ $deferral->decision_note }}
+                                &middot; {{ $deferral->decision_note }}
                             @endif
                         </p>
                     @else
@@ -733,7 +733,7 @@
                                     <select id="approver_{{ $deferral->id }}" name="acting_user_id" required class="w-full rounded-lg border border-emerald-300 px-3 py-2 text-sm">
                                         @foreach($approvers as $approver)
                                             <option value="{{ $approver->id }}" @disabled((int) $deferral->requested_by === (int) $approver->id)>
-                                                {{ $approver->name }} ({{ str_replace('_', ' ', $approver->role) }}){{ (int) $deferral->requested_by === (int) $approver->id ? ' Ã¢â‚¬â€ requester' : '' }}
+                                                {{ $approver->name }} ({{ str_replace('_', ' ', $approver->role) }}){{ (int) $deferral->requested_by === (int) $approver->id ? ' — requester' : '' }}
                                             </option>
                                         @endforeach
                                     </select>
@@ -755,7 +755,7 @@
                                     <select id="rejector_{{ $deferral->id }}" name="acting_user_id" required class="w-full rounded-lg border border-rose-300 px-3 py-2 text-sm">
                                         @foreach($approvers as $approver)
                                             <option value="{{ $approver->id }}" @disabled((int) $deferral->requested_by === (int) $approver->id)>
-                                                {{ $approver->name }} ({{ str_replace('_', ' ', $approver->role) }}){{ (int) $deferral->requested_by === (int) $approver->id ? ' Ã¢â‚¬â€ requester' : '' }}
+                                                {{ $approver->name }} ({{ str_replace('_', ' ', $approver->role) }}){{ (int) $deferral->requested_by === (int) $approver->id ? ' — requester' : '' }}
                                             </option>
                                         @endforeach
                                     </select>

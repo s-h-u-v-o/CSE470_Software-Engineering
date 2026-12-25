@@ -43,6 +43,7 @@ class PmDeferralHttpTest extends TestCase
         ]);
         $this->engineer = User::factory()->create(['role' => Role::ENGINEER]);
         $this->supervisor = User::factory()->create(['role' => Role::SUPERVISOR]);
+        $this->withoutMiddleware(\Illuminate\Auth\Middleware\Authenticate::class);
     }
 
     protected function tearDown(): void

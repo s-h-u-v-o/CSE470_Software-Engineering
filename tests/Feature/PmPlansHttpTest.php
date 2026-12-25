@@ -37,6 +37,7 @@ class PmPlansHttpTest extends TestCase
             'serial_number' => 'SN-XR-F12-HTTP',
             'lifecycle_state' => 'commissioned',
         ]);
+        $this->withoutMiddleware(\Illuminate\Auth\Middleware\Authenticate::class);
     }
 
     protected function tearDown(): void

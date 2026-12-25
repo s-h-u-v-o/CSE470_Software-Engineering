@@ -1,4 +1,3 @@
-<!-- resources/views/layouts/app.blade.php -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -16,7 +15,7 @@
             <div class="h-16 flex items-center justify-center border-b border-slate-800">
                 <span class="text-xl font-bold tracking-wider text-teal-400">BioMedOps</span>
             </div>
-            <nav class="flex-1 px-4 py-6 space-y-2">
+            <nav class="flex-1 px-4 py-6 space-y-2 overflow-y-auto">
                 <a href="{{ route('assets.index') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('assets.*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">Asset Dashboard</a>
                 <a href="{{ route('readiness.dashboard') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('readiness.*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">Service Readiness</a>
                 <a href="{{ route('reports.availability') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('reports.availability') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">Availability Report</a>
@@ -29,13 +28,28 @@
                 <a href="{{ route('expected-equipment.index') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('expected-equipment.*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">Expected Equipment</a>
                 <a href="{{ route('custody-transfers.index') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('custody-transfers.*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">Custody Transfers</a>
             </nav>
-            <div class="p-4 border-t border-slate-800 text-xs text-slate-500"><p>Logged in as Admin (ID: 1)</p></div>
+
+            <div class="p-4 border-t border-slate-800 text-xs text-slate-400">
+                @auth
+                    <div class="font-medium text-slate-200">{{ auth()->user()->name }}</div>
+                    <div class="capitalize text-teal-400">{{ str_replace('_', ' ', auth()->user()->role ?? 'user') }}</div>
+                    <form method="POST" action="{{ route('logout') }}" class="mt-3">
+                        @csrf
+                        <button type="submit" class="w-full rounded-md bg-slate-800 hover:bg-slate-700 py-1.5 text-slate-300">Log out</button>
+                    </form>
+                @else
+                    <p>Not signed in</p>
+                @endauth
+            </div>
         </aside>
 
         <!-- Main Content -->
         <div class="flex-1 flex flex-col overflow-y-auto">
-            <header class="h-16 bg-white border-b border-slate-200 flex items-center px-8 shadow-sm">
+            <header class="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-8 shadow-sm">
                 <h1 class="text-xl font-semibold text-slate-800">@yield('header', 'Dashboard')</h1>
+                @auth
+                    <span class="text-sm text-slate-500">{{ auth()->user()->email }}</span>
+                @endauth
             </header>
             <main class="p-8">
                 @if(session('success'))
@@ -43,6 +57,15 @@
                 @endif
                 @if(session('error'))
                     <div class="mb-6 p-4 bg-rose-50 border border-rose-200 text-rose-700 rounded-lg">{{ session('error') }}</div>
+                @endif
+                @if($errors->any())
+                    <div class="mb-6 p-4 bg-rose-50 border border-rose-200 text-rose-700 rounded-lg">
+                        <ul class="list-disc pl-5 text-sm">
+                            @foreach($errors->all() as $error)
+                                <li>{{ $error }}</li>
+                            @endforeach
+                        </ul>
+                    </div>
                 @endif
                 @yield('content')
             </main>

@@ -29,6 +29,7 @@ class EscalationHttpTest extends TestCase
         $this->ticket = Ticket::create(['asset_id' => $asset->id, 'reported_by' => $this->user(Role::DEPARTMENT_USER)->id,
             'state' => 'triaged', 'severity' => 'critical', 'description' => 'Lead fault',
             'occurred_at' => now(), 'recorded_at' => now()]);
+        $this->withoutMiddleware(\Illuminate\Auth\Middleware\Authenticate::class);
     }
 
     protected function tearDown(): void

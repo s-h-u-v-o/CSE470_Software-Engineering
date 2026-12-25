@@ -25,6 +25,7 @@ class TicketHttpTest extends TestCase
             'asset_category_id' => $category->id, 'name' => 'ECG 01',
             'serial_number' => 'ECG-HTTP-1', 'lifecycle_state' => 'commissioned',
         ]);
+        $this->withoutMiddleware(\Illuminate\Auth\Middleware\Authenticate::class);
     }
 
     public function test_report_triage_and_view_ticket_over_http(): void

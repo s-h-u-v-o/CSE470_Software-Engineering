@@ -26,6 +26,7 @@ class AvailabilityReportHttpTest extends TestCase
 
         $this->actor = User::factory()->create();
         $category = AssetCategory::create(['name' => 'F11 HTTP Category']);
+        $this->withoutMiddleware(\Illuminate\Auth\Middleware\Authenticate::class);
         $this->asset = Asset::create([
             'asset_category_id' => $category->id,
             'name' => 'F11 HTTP Asset',

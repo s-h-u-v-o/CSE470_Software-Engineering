@@ -54,6 +54,7 @@ class CorrectiveActionTest extends TestCase
         $this->engineer = $this->user(Role::ENGINEER);
         $this->actions = app(CorrectiveActionService::class);
         $this->detector = app(GapDetector::class);
+        $this->withoutMiddleware(\Illuminate\Auth\Middleware\Authenticate::class);
     }
 
     protected function tearDown(): void

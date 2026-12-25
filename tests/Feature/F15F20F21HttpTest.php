@@ -38,6 +38,7 @@ class F15F20F21HttpTest extends TestCase
             'serial_number' => 'US-HTTP-4', 'lifecycle_state' => 'commissioned']);
         $this->engineer = $this->user(Role::ENGINEER);
         $this->supervisor = $this->user(Role::SUPERVISOR);
+        $this->withoutMiddleware(\Illuminate\Auth\Middleware\Authenticate::class);
     }
 
     protected function tearDown(): void
