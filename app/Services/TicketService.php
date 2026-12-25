@@ -67,17 +67,7 @@ class TicketService
 
         return $this->retryOnLockConflict(fn () => DB::transaction(function () use ($ticket, $engineer) {
             $locked = $this->lockTicket($ticket->id);
-
-            if ($locked->assigned_to !== null) {
-                throw new TicketClaimRejected($locked->assigned_to === $engineer->id
-                    ? "You have already claimed ticket #{$locked->id}."
-                    : "Ticket #{$locked->id} was already claimed by user #{$locked->assigned_to}.");
-            }
-            if ($locked->state !== 'triaged') {
-                throw new TicketClaimRejected(
-                    "Ticket #{$locked->id} is '{$locked->state}'; only triaged, unassigned tickets can be claimed."
-                );
-            }
+            $this->assertClaimable($locked, $engineer);
 
             $locked->assigned_to = $engineer->id;
             $locked->state = 'assigned';
@@ -103,9 +93,7 @@ class TicketService
     {
         Role::require($reporter, 'report a fault', ...array_diff(Role::ALL, [Role::AUDITOR]));
         $this->assertSeverity($provisionalSeverity, nullable: true);
-        if (trim($description) === '') {
-            throw new TicketWorkflowException('A fault description is required.');
-        }
+        $this->requireText($description, 'A fault description is required.');
         if ($asset->lifecycle_state === 'retired') {
             throw new TicketWorkflowException('Cannot report a fault on a retired asset.');
         }
@@ -157,11 +145,11 @@ class TicketService
             throw new TicketWorkflowException('Engineers may only assign tickets to themselves; a supervisor assigns others.');
         }
 
-        return $this->move($ticket, $actor, 'assigned', 'assigned', $note, function (Ticket $t) use ($engineer) {
-            if ($t->assigned_to !== null) {
-                throw new TicketWorkflowException("Ticket #{$t->id} is already assigned.");
+        return $this->move($ticket, $actor, 'assigned', 'assigned', $note, function (Ticket $locked) use ($engineer) {
+            if ($locked->assigned_to !== null) {
+                throw new TicketWorkflowException("Ticket #{$locked->id} is already assigned.");
             }
-            $t->assigned_to = $engineer->id;
+            $locked->assigned_to = $engineer->id;
         });
     }
 
@@ -179,7 +167,7 @@ class TicketService
     public function resumeWork(Ticket $ticket, User $actor, ?string $reason = null): Ticket
     {
         return $this->workStep($ticket, $actor, 'assigned', 'work_resumed', $reason, self::WAITING_STATES,
-            fn (Ticket $t) => $this->assertNoOpenRequisitions($t));
+            fn (Ticket $locked) => $this->assertNoOpenRequisitions($locked));
     }
 
     /**
@@ -191,7 +179,7 @@ class TicketService
         Role::require($actor, 'record parts receipt', Role::STORE_KEEPER, Role::ENGINEER, Role::SUPERVISOR);
 
         return $this->move($ticket, $actor, 'assigned', 'parts_received', $reason,
-            fn (Ticket $t) => $this->assertNoOpenRequisitions($t), ['awaiting_parts']);
+            fn (Ticket $locked) => $this->assertNoOpenRequisitions($locked), ['awaiting_parts']);
     }
 
     public function markRepaired(Ticket $ticket, User $actor, ?string $note = null): Ticket
@@ -203,8 +191,8 @@ class TicketService
     public function verify(Ticket $ticket, User $actor, bool $passed, ?string $note = null): Ticket
     {
         Role::require($actor, 'verify repairs', Role::SUPERVISOR);
-        if (!$passed && blank($note)) {
-            throw new TicketWorkflowException('A reason is required when verification fails.');
+        if (!$passed) {
+            $this->requireText($note, 'A reason is required when verification fails.');
         }
 
         return $passed
@@ -224,21 +212,11 @@ class TicketService
     {
         Role::require($actor, 'reclassify severity', Role::SUPERVISOR);
         $this->assertSeverity($newSeverity);
-        if (trim($reason) === '') {
-            throw new TicketWorkflowException('A reason is required to reclassify severity.');
-        }
+        $this->requireText($reason, 'A reason is required to reclassify severity.');
 
         return DB::transaction(function () use ($ticket, $actor, $newSeverity, $reason) {
             $locked = $this->lockTicket($ticket->id);
-            if ($locked->state === 'closed') {
-                throw new TicketWorkflowException("Ticket #{$locked->id} is closed and immutable.");
-            }
-            if ($locked->state === 'reported') {
-                throw new TicketWorkflowException("Ticket #{$locked->id} has not been triaged; set severity through triage.");
-            }
-            if ($locked->severity === $newSeverity) {
-                throw new TicketWorkflowException("Ticket #{$locked->id} is already {$newSeverity}.");
-            }
+            $this->assertReclassifiable($locked, $newSeverity);
 
             $from = $locked->severity;
             $locked->severity = $newSeverity;
@@ -282,16 +260,16 @@ class TicketService
     private function workStep(Ticket $ticket, User $actor, string $to, string $eventType, ?string $reason, ?array $requireFrom = null, ?callable $guard = null): Ticket
     {
         Role::require($actor, 'update repair work', Role::ENGINEER, Role::SUPERVISOR);
-        if (in_array($to, self::WAITING_STATES, true) && blank($reason)) {
-            throw new TicketWorkflowException('A reason is required when waiting for parts or a vendor.');
+        if ($this->isWaitingState($to)) {
+            $this->requireText($reason, 'A reason is required when waiting for parts or a vendor.');
         }
 
-        return $this->move($ticket, $actor, $to, $eventType, $reason, function (Ticket $t) use ($actor, $guard) {
-            if (Role::is($actor, Role::ENGINEER) && $t->assigned_to !== $actor->id) {
-                throw new TicketWorkflowException("Only the assigned engineer or a supervisor can update ticket #{$t->id}.");
+        return $this->move($ticket, $actor, $to, $eventType, $reason, function (Ticket $locked) use ($actor, $guard) {
+            if (Role::is($actor, Role::ENGINEER) && $locked->assigned_to !== $actor->id) {
+                throw new TicketWorkflowException("Only the assigned engineer or a supervisor can update ticket #{$locked->id}.");
             }
             if ($guard) {
-                $guard($t);
+                $guard($locked);
             }
         }, $requireFrom);
     }
@@ -306,16 +284,7 @@ class TicketService
         return DB::transaction(function () use ($ticket, $actor, $to, $eventType, $reason, $mutate, $requireFrom) {
             $locked = $this->lockTicket($ticket->id);
             $from = $locked->state;
-
-            if ($from === 'closed') {
-                throw new TicketWorkflowException("Ticket #{$locked->id} is closed and immutable. Report a new ticket for a new fault.");
-            }
-            if (!in_array($to, self::TRANSITIONS[$from] ?? [], true)) {
-                throw new TicketWorkflowException("Invalid ticket transition from '{$from}' to '{$to}'.");
-            }
-            if ($requireFrom !== null && !in_array($from, $requireFrom, true)) {
-                throw new TicketWorkflowException("Action '{$eventType}' is not allowed from '{$from}'.");
-            }
+            $this->assertTransitionAllowed($locked, $to, $eventType, $requireFrom);
 
             $severityChange = $mutate ? $mutate($locked) : null;
             $locked->state = $to;
@@ -323,10 +292,7 @@ class TicketService
 
             TicketEvent::record($locked, $actor, $eventType, $from, $to, $reason, $severityChange);
 
-            // Pauses are only eligible while waiting; leaving that state ends any active pause.
-            if (in_array($from, self::WAITING_STATES, true) && !in_array($to, self::WAITING_STATES, true)) {
-                $this->sla->endActivePause($locked, $actor, "Ticket left {$from}");
-            }
+            $this->endPauseIfLeavingWaitingState($locked, $actor, $from, $to);
             $this->audit->append('ticket.'.$eventType, [
                 'ticket_id' => $locked->id,
                 'asset_id' => $locked->asset_id,
@@ -339,6 +305,70 @@ class TicketService
 
             return $this->sync($ticket, $locked);
         });
+    }
+
+    /** F17: only a triaged ticket that nobody holds can be claimed. */
+    private function assertClaimable(Ticket $locked, User $engineer): void
+    {
+        if ($locked->assigned_to !== null) {
+            throw new TicketClaimRejected($locked->assigned_to === $engineer->id
+                ? "You have already claimed ticket #{$locked->id}."
+                : "Ticket #{$locked->id} was already claimed by user #{$locked->assigned_to}.");
+        }
+        if ($locked->state !== 'triaged') {
+            throw new TicketClaimRejected(
+                "Ticket #{$locked->id} is '{$locked->state}'; only triaged, unassigned tickets can be claimed."
+            );
+        }
+    }
+
+    /** Severity can change only after triage, before closure, and to a different value. */
+    private function assertReclassifiable(Ticket $locked, string $newSeverity): void
+    {
+        if ($locked->state === 'closed') {
+            throw new TicketWorkflowException("Ticket #{$locked->id} is closed and immutable.");
+        }
+        if ($locked->state === 'reported') {
+            throw new TicketWorkflowException("Ticket #{$locked->id} has not been triaged; set severity through triage.");
+        }
+        if ($locked->severity === $newSeverity) {
+            throw new TicketWorkflowException("Ticket #{$locked->id} is already {$newSeverity}.");
+        }
+    }
+
+    /** The state machine (TRANSITIONS) plus any narrower source states for this action. */
+    private function assertTransitionAllowed(Ticket $locked, string $to, string $eventType, ?array $requireFrom): void
+    {
+        $from = $locked->state;
+        if ($from === 'closed') {
+            throw new TicketWorkflowException("Ticket #{$locked->id} is closed and immutable. Report a new ticket for a new fault.");
+        }
+        if (!in_array($to, self::TRANSITIONS[$from] ?? [], true)) {
+            throw new TicketWorkflowException("Invalid ticket transition from '{$from}' to '{$to}'.");
+        }
+        if ($requireFrom !== null && !in_array($from, $requireFrom, true)) {
+            throw new TicketWorkflowException("Action '{$eventType}' is not allowed from '{$from}'.");
+        }
+    }
+
+    /** F18: an SLA pause only counts while waiting, so leaving the waiting state ends it. */
+    private function endPauseIfLeavingWaitingState(Ticket $locked, User $actor, string $from, string $to): void
+    {
+        if ($this->isWaitingState($from) && !$this->isWaitingState($to)) {
+            $this->sla->endActivePause($locked, $actor, "Ticket left {$from}");
+        }
+    }
+
+    private function isWaitingState(string $state): bool
+    {
+        return in_array($state, self::WAITING_STATES, true);
+    }
+
+    private function requireText(?string $value, string $message): void
+    {
+        if (blank($value)) {
+            throw new TicketWorkflowException($message);
+        }
     }
 
     /** F20: work cannot restart while a requested part has not arrived or been cancelled. */
