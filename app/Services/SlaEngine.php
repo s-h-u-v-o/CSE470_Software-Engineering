@@ -73,7 +73,7 @@ class SlaEngine
                 'paused_by' => $actor->id,
                 'paused_by_role' => Role::of($actor),
             ]);
-            $this->record($locked, $actor, 'sla_paused', $reasonCode . ($note ? ": {$note}" : ''));
+            TicketEvent::record($locked, $actor, 'sla_paused', $locked->state, $locked->state, $reasonCode . ($note ? ": {$note}" : ''));
             $this->audit->append('sla.paused', [
                 'ticket_id' => $locked->id,
                 'pause_id' => $pause->id,
@@ -117,7 +117,7 @@ class SlaEngine
             'resumed_by_role' => Role::of($actor),
             'resume_reason' => $reason,
         ]);
-        $this->record($lockedTicket, $actor, 'sla_resumed', $reason);
+        TicketEvent::record($lockedTicket, $actor, 'sla_resumed', $lockedTicket->state, $lockedTicket->state, $reason);
         $this->audit->append('sla.resumed', [
             'ticket_id' => $lockedTicket->id,
             'pause_id' => $pause->id,
@@ -230,19 +230,4 @@ class SlaEngine
         return SlaPause::where('ticket_id', $ticket->id)->whereNull('resumed_at')->lockForUpdate()->first();
     }
 
-    private function record(Ticket $ticket, User $actor, string $type, ?string $reason): void
-    {
-        $now = now();
-        TicketEvent::create([
-            'ticket_id' => $ticket->id,
-            'event_type' => $type,
-            'from_state' => $ticket->state,
-            'to_state' => $ticket->state,
-            'actor_id' => $actor->id,
-            'actor_role' => Role::of($actor),
-            'reason' => $reason,
-            'occurred_at' => $now,
-            'recorded_at' => $now,
-        ]);
-    }
 }

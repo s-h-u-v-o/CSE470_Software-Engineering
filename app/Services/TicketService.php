@@ -11,6 +11,7 @@ use App\Models\TicketEvent;
 use App\Models\User;
 use App\Support\RetriesLockConflicts;
 use App\Support\Role;
+use App\Support\SeverityChange;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -79,7 +80,7 @@ class TicketService
             $locked->assigned_to = $engineer->id;
             $locked->state = 'assigned';
             $locked->save();
-            $this->record($locked, $engineer, 'claimed', 'triaged', 'assigned', null, null, 'Claimed by engineer');
+            TicketEvent::record($locked, $engineer, 'claimed', 'triaged', 'assigned', 'Claimed by engineer');
             $this->audit->append('ticket.claimed', [
                 'ticket_id' => $locked->id,
                 'asset_id' => $locked->asset_id,
@@ -118,7 +119,7 @@ class TicketService
                 'occurred_at' => $now,
                 'recorded_at' => $now,
             ]);
-            $this->record($ticket, $reporter, 'reported', null, 'reported', null, $provisionalSeverity, 'Fault reported');
+            TicketEvent::record($ticket, $reporter, 'reported', null, 'reported', 'Fault reported', new SeverityChange(null, $provisionalSeverity));
             $this->audit->append('ticket.reported', [
                 'ticket_id' => $ticket->id,
                 'asset_id' => $ticket->asset_id,
@@ -135,11 +136,11 @@ class TicketService
         Role::require($actor, 'triage tickets', Role::ENGINEER, Role::SUPERVISOR);
         $this->assertSeverity($severity);
 
-        return $this->move($ticket, $actor, 'triaged', 'triaged', $note, function (Ticket $t) use ($severity) {
-            $from = $t->severity;
-            $t->severity = $severity;
+        return $this->move($ticket, $actor, 'triaged', 'triaged', $note, function (Ticket $locked) use ($severity) {
+            $change = new SeverityChange($locked->severity, $severity);
+            $locked->severity = $severity;
 
-            return [$from, $severity];
+            return $change;
         });
     }
 
@@ -240,7 +241,7 @@ class TicketService
             $from = $locked->severity;
             $locked->severity = $newSeverity;
             $locked->save();
-            $this->record($locked, $actor, 'severity_reclassified', $locked->state, $locked->state, $from, $newSeverity, $reason);
+            TicketEvent::record($locked, $actor, 'severity_reclassified', $locked->state, $locked->state, $reason, new SeverityChange($from, $newSeverity));
             $this->audit->append('ticket.severity_reclassified', [
                 'ticket_id' => $locked->id,
                 'asset_id' => $locked->asset_id,
@@ -295,7 +296,7 @@ class TicketService
 
     /**
      * Guarded state change. $mutate may adjust the locked ticket and may
-     * return [fromSeverity, toSeverity] to record a severity change.
+     * return a SeverityChange to record on the event.
      * $requireFrom narrows the allowed source states for this specific action.
      */
     private function move(Ticket $ticket, User $actor, string $to, string $eventType, ?string $reason, ?callable $mutate = null, ?array $requireFrom = null): Ticket
@@ -318,10 +319,7 @@ class TicketService
             $locked->state = $to;
             $locked->save();
 
-            $this->record(
-                $locked, $actor, $eventType, $from, $to,
-                $severityChange[0] ?? null, $severityChange[1] ?? null, $reason
-            );
+            TicketEvent::record($locked, $actor, $eventType, $from, $to, $reason, $severityChange);
 
             // Pauses are only eligible while waiting; leaving that state ends any active pause.
             if (in_array($from, self::WAITING_STATES, true) && !in_array($to, self::WAITING_STATES, true)) {
@@ -366,24 +364,6 @@ class TicketService
         return $ticket;
     }
 
-    private function record(Ticket $ticket, User $actor, string $type, ?string $from, ?string $to, ?string $fromSev, ?string $toSev, ?string $reason): TicketEvent
-    {
-        $now = now();
-
-        return TicketEvent::create([
-            'ticket_id' => $ticket->id,
-            'event_type' => $type,
-            'from_state' => $from,
-            'to_state' => $to,
-            'from_severity' => $fromSev,
-            'to_severity' => $toSev,
-            'actor_id' => $actor->id,
-            'actor_role' => Role::of($actor),
-            'reason' => $reason,
-            'occurred_at' => $now,
-            'recorded_at' => $now,
-        ]);
-    }
 
     private function assertSeverity(?string $severity, bool $nullable = false): void
     {
