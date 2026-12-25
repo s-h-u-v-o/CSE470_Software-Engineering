@@ -32,29 +32,21 @@ class PartsRequisitionService
     public function request(Ticket $ticket, User $actor, string $partName, int $quantity, string $reason, ?string $partNumber = null): PartsRequisition
     {
         Role::require($actor, 'request spare parts', Role::ENGINEER, Role::SUPERVISOR);
-        if (trim($partName) === '') {
-            throw new TicketWorkflowException('A part name is required.');
-        }
+        $this->requireText($partName, 'A part name is required.');
         if ($quantity < 1) {
             throw new TicketWorkflowException('Quantity must be at least 1.');
         }
-        if (trim($reason) === '') {
-            throw new TicketWorkflowException('A reason is required for a parts requisition.');
-        }
+        $this->requireText($reason, 'A reason is required for a parts requisition.');
 
         return DB::transaction(function () use ($ticket, $actor, $partName, $quantity, $reason, $partNumber) {
             $locked = $this->lockTicket($ticket->id);
-            if (!in_array($locked->state, ['assigned', 'awaiting_parts'], true)) {
-                throw new TicketWorkflowException(
-                    "Parts can only be requested for an assigned ticket; ticket #{$locked->id} is '{$locked->state}'."
-                );
-            }
+            $this->assertCanRequestParts($locked);
             $this->assertEngineerOwns($locked, $actor);
 
             $requisition = PartsRequisition::create([
                 'ticket_id' => $locked->id,
                 'part_name' => trim($partName),
-                'part_number' => $partNumber !== null && trim($partNumber) !== '' ? trim($partNumber) : null,
+                'part_number' => $this->cleanPartNumber($partNumber),
                 'quantity' => $quantity,
                 'reason' => trim($reason),
                 'status' => 'requested',
@@ -81,9 +73,7 @@ class PartsRequisitionService
     public function cancel(PartsRequisition $requisition, User $actor, string $reason): PartsRequisition
     {
         Role::require($actor, 'cancel a parts requisition', Role::ENGINEER, Role::SUPERVISOR);
-        if (trim($reason) === '') {
-            throw new TicketWorkflowException('A reason is required to cancel a requisition.');
-        }
+        $this->requireText($reason, 'A reason is required to cancel a requisition.');
 
         return $this->close($requisition, $actor, 'cancelled', $reason, 'parts.cancelled');
     }
@@ -103,19 +93,51 @@ class PartsRequisitionService
 
             $locked->update(['status' => $status, 'closed_at' => now(), 'closed_by' => $actor->id, 'close_note' => $note]);
 
-            $resumed = false;
-            $stillOpen = PartsRequisition::where('ticket_id', $ticket->id)->where('status', 'requested')->lockForUpdate()->exists();
-            if (!$stillOpen && $ticket->state === 'awaiting_parts') {
-                $this->tickets->resumeAfterParts($ticket, $actor,
-                    "All parts in hand (requisition #{$locked->id} {$status})");
-                $resumed = true;
-            }
+            $resumed = $this->resumeWorkIfNoPartsOutstanding($ticket, $actor, $locked);
             $this->audit->append($auditType, $this->payload($locked) + ['note' => $note, 'ticket_resumed' => $resumed], $actor, $locked);
 
             $requisition->setRawAttributes($locked->getAttributes(), true);
 
             return $requisition;
         });
+    }
+
+    /**
+     * Receipt resumes work: once the last open requisition on a waiting ticket is closed,
+     * the ticket goes back to the engineer. Returns whether that happened.
+     */
+    private function resumeWorkIfNoPartsOutstanding(Ticket $ticket, User $actor, PartsRequisition $closed): bool
+    {
+        $stillOpen = PartsRequisition::where('ticket_id', $ticket->id)->where('status', 'requested')->lockForUpdate()->exists();
+        if ($stillOpen || $ticket->state !== 'awaiting_parts') {
+            return false;
+        }
+        $this->tickets->resumeAfterParts($ticket, $actor,
+            "All parts in hand (requisition #{$closed->id} {$closed->status})");
+
+        return true;
+    }
+
+    private function assertCanRequestParts(Ticket $locked): void
+    {
+        if (!in_array($locked->state, ['assigned', 'awaiting_parts'], true)) {
+            throw new TicketWorkflowException(
+                "Parts can only be requested for an assigned ticket; ticket #{$locked->id} is '{$locked->state}'."
+            );
+        }
+    }
+
+    /** A blank part number is stored as "no part number". */
+    private function cleanPartNumber(?string $partNumber): ?string
+    {
+        return $partNumber !== null && trim($partNumber) !== '' ? trim($partNumber) : null;
+    }
+
+    private function requireText(string $value, string $message): void
+    {
+        if (trim($value) === '') {
+            throw new TicketWorkflowException($message);
+        }
     }
 
     private function assertEngineerOwns(Ticket $ticket, User $actor): void
@@ -125,15 +147,15 @@ class PartsRequisitionService
         }
     }
 
-    private function payload(PartsRequisition $r): array
+    private function payload(PartsRequisition $requisition): array
     {
         return [
-            'requisition_id' => $r->id,
-            'ticket_id' => $r->ticket_id,
-            'part_name' => $r->part_name,
-            'part_number' => $r->part_number,
-            'quantity' => $r->quantity,
-            'status' => $r->status,
+            'requisition_id' => $requisition->id,
+            'ticket_id' => $requisition->ticket_id,
+            'part_name' => $requisition->part_name,
+            'part_number' => $requisition->part_number,
+            'quantity' => $requisition->quantity,
+            'status' => $requisition->status,
         ];
     }
 }
