@@ -7,6 +7,7 @@ use App\Models\Asset;
 use App\Models\Ticket;
 use App\Models\User;
 use App\Services\SlaEngine;
+use App\Services\TicketActions;
 use App\Services\TicketService;
 use App\Support\Role;
 use Illuminate\Http\Request;
@@ -45,13 +46,15 @@ class TicketController extends Controller
         }
     }
 
-    public function show(Ticket $ticket, SlaEngine $slaEngine, TicketService $service)
+    public function show(Request $request, Ticket $ticket, SlaEngine $slaEngine, TicketService $service, TicketActions $actions)
     {
         $ticket->load(['asset', 'reporter', 'assignee', 'events.actor', 'slaPauses.pausedBy', 'slaPauses.resumedBy']);
+        $sla = $slaEngine->evaluate($ticket);
 
         return view('tickets.show', [
             'ticket' => $ticket,
-            'sla' => $slaEngine->evaluate($ticket),
+            'sla' => $sla,
+            'actions' => $actions->availableTo($this->actor($request), $ticket, $sla),
             'blocks' => $service->blocksReadiness($ticket),
             'engineers' => User::where('role', Role::ENGINEER)->orderBy('name')->get(),
             'pauseReasons' => SlaEngine::PAUSE_REASONS,

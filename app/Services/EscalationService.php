@@ -133,7 +133,7 @@ class EscalationService
         $mayClimb = !$clockResult['stopped']
             && $last->acknowledged_at === null
             && $last->level < count(config('escalation.chain'))
-            && $last->escalated_at->diffInMinutes($now, true) >= (int) config('escalation.step_minutes');
+            && $this->sla->elapsedMinutes($last->escalated_at, $now) >= (int) config('escalation.step_minutes');
 
         return $mayClimb ? $last->level + 1 : null;
     }

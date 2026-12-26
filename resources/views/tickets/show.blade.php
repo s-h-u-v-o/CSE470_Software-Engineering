@@ -4,28 +4,17 @@
 @section('header', 'Ticket #' . $ticket->id)
 
 @php
-    use App\Support\Role;
-
-    $me = auth()->user();
-    $isSupervisor = Role::is($me, Role::SUPERVISOR);
-    $isEngineer = Role::is($me, Role::ENGINEER);
-    $worksOnIt = $isSupervisor || ($isEngineer && $ticket->assigned_to === $me->id);
-    $isWaiting = in_array($ticket->state, ['awaiting_parts', 'awaiting_vendor'], true);
-
-    // Only the steps this person may take now. The server checks the same rules again.
-    $steps = match (true) {
-        $ticket->state === 'assigned' && $worksOnIt => ['repaired' => 'Mark repaired', 'await_parts' => 'Wait for parts', 'await_vendor' => 'Wait for vendor'],
-        $isWaiting && $worksOnIt => ['resume_work' => 'Resume work'],
-        $ticket->state === 'repaired' && $isSupervisor => ['verify_pass' => 'Verify: repair passed', 'verify_fail' => 'Verify: repair failed'],
-        $ticket->state === 'verified' && $isSupervisor => ['close' => 'Close ticket'],
-        default => [],
-    };
-    $canTriage = $ticket->state === 'reported' && ($isSupervisor || $isEngineer);
-    $canClaim = $ticket->state === 'triaged' && $isEngineer;
-    $canAssign = $ticket->state === 'triaged' && $isSupervisor;
-    $canPause = $isWaiting && $isSupervisor && ($sla['paused'] || $sla['policy']?->pause_allowed);
-    $canReclassify = $isSupervisor && !in_array($ticket->state, ['reported', 'closed'], true);
-    $hasActions = $steps || $canTriage || $canClaim || $canAssign || $canPause || $canReclassify;
+    // $actions comes from the TicketActions service. The page only gives each action a label.
+    $can = fn (string $action) => in_array($action, $actions, true);
+    $steps = array_filter([
+        'repaired' => 'Mark repaired',
+        'await_parts' => 'Wait for parts',
+        'await_vendor' => 'Wait for vendor',
+        'resume_work' => 'Resume work',
+        'verify_pass' => 'Verify: repair passed',
+        'verify_fail' => 'Verify: repair failed',
+        'close' => 'Close ticket',
+    ], $can, ARRAY_FILTER_USE_KEY);
 
     $nextStep = match ($ticket->state) {
         'reported' => 'an engineer or supervisor needs to triage it',
@@ -99,7 +88,7 @@
     <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-6">
         <h3 class="text-lg font-semibold text-slate-800">What happens next</h3>
 
-        @if($canTriage)
+        @if($can('triage'))
             <form action="{{ route('tickets.triage', $ticket) }}" method="POST" class="flex flex-wrap items-end gap-3">
                 @csrf
                 <label class="text-sm text-slate-600">Severity<br>
@@ -114,14 +103,14 @@
             </form>
         @endif
 
-        @if($canClaim)
+        @if($can('claim'))
             <form action="{{ route('tickets.claim', $ticket) }}" method="POST">
                 @csrf
                 <button class="{{ $primary }}">Claim this ticket</button>
             </form>
         @endif
 
-        @if($canAssign)
+        @if($can('assign'))
             <form action="{{ route('tickets.assign', $ticket) }}" method="POST" class="flex flex-wrap items-end gap-3">
                 @csrf
                 <label class="text-sm text-slate-600">Engineer<br>
@@ -155,7 +144,7 @@
             </form>
         @endif
 
-        @if($canPause)
+        @if($can('pause_sla') || $can('resume_sla'))
             <form action="{{ route($sla['paused'] ? 'tickets.sla.resume' : 'tickets.sla.pause', $ticket) }}" method="POST" class="flex flex-wrap items-end gap-3 border-t border-slate-200 pt-4">
                 @csrf
                 @unless($sla['paused'])
@@ -172,7 +161,7 @@
             </form>
         @endif
 
-        @if($canReclassify)
+        @if($can('reclassify'))
             <form action="{{ route('tickets.reclassify', $ticket) }}" method="POST" class="flex flex-wrap items-end gap-3 border-t border-slate-200 pt-4">
                 @csrf
                 <label class="text-sm text-slate-600">New severity<br>
@@ -189,7 +178,7 @@
 
         @if($ticket->state === 'closed')
             <p class="text-sm text-slate-600">This ticket is closed and can't be changed. Report a new ticket for a new fault.</p>
-        @elseif(!$hasActions)
+        @elseif(!$actions)
             <p class="text-sm text-slate-600">Nothing for you to do now: {{ $nextStep }}.</p>
         @endif
     </div>
