@@ -34,29 +34,34 @@ class SlaBreachWithoutEscalationRule implements GapRule
 
         foreach ($tickets as $ticket) {
             $sla = $this->sla->evaluate($ticket, $now);
-            foreach (['response', 'resolution'] as $clock) {
-                $c = $sla[$clock];
-                if (!$c['breached']) {
-                    continue;
+            foreach (SlaEngine::CLOCKS as $clock) {
+                if ($sla[$clock]['breached'] && !$this->hasEscalation($ticket, $clock)) {
+                    $findings[] = $this->findingFor($ticket, $clock, $sla[$clock]);
                 }
-                if (TicketEscalation::where('ticket_id', $ticket->id)->where('clock', $clock)->exists()) {
-                    continue;
-                }
-                $findings[] = new GapFindingData(
-                    'G4', 'ticket', $ticket->id,
-                    "Ticket #{$ticket->id} on asset #{$ticket->asset_id}: {$clock} SLA breached "
-                        . "({$c['elapsed_minutes']} of {$c['target_minutes']} min, {$ticket->severity}) with no escalation recorded.",
-                    [
-                        'ticket_id' => $ticket->id, 'asset_id' => $ticket->asset_id, 'state' => $ticket->state,
-                        'severity' => $ticket->severity, 'clock' => $clock,
-                        'elapsed_minutes' => $c['elapsed_minutes'], 'target_minutes' => $c['target_minutes'],
-                    ],
-                    'Run the escalation sweep (php artisan tickets:escalate) and review why the breach was not escalated.',
-                    $clock,
-                );
             }
         }
 
         return $findings;
+    }
+
+    private function hasEscalation(Ticket $ticket, string $clock): bool
+    {
+        return TicketEscalation::where('ticket_id', $ticket->id)->where('clock', $clock)->exists();
+    }
+
+    private function findingFor(Ticket $ticket, string $clock, array $clockResult): GapFindingData
+    {
+        return new GapFindingData(
+            'G4', 'ticket', $ticket->id,
+            "Ticket #{$ticket->id} on asset #{$ticket->asset_id}: {$clock} SLA breached "
+                . "({$clockResult['elapsed_minutes']} of {$clockResult['target_minutes']} min, {$ticket->severity}) with no escalation recorded.",
+            [
+                'ticket_id' => $ticket->id, 'asset_id' => $ticket->asset_id, 'state' => $ticket->state,
+                'severity' => $ticket->severity, 'clock' => $clock,
+                'elapsed_minutes' => $clockResult['elapsed_minutes'], 'target_minutes' => $clockResult['target_minutes'],
+            ],
+            'Run the escalation sweep (php artisan tickets:escalate) and review why the breach was not escalated.',
+            $clock,
+        );
     }
 }

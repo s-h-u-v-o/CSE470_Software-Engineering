@@ -6,10 +6,13 @@ use App\Exceptions\VendorLogRejected;
 use App\Models\Ticket;
 use App\Models\Vendor;
 use App\Models\VendorServiceLog;
+use App\Support\AuditTimestamp;
+use App\Support\LocksTickets;
 use App\Support\Role;
 use App\Models\User;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -27,6 +30,8 @@ use Illuminate\Support\Facades\DB;
  */
 class VendorService
 {
+    use LocksTickets;
+
     public const OUTCOMES = ['resolved', 'not_resolved'];
 
     public function __construct(private AuditChainService $audit)
@@ -55,7 +60,7 @@ class VendorService
     public function logCall(Vendor $vendor, User $actor, CarbonInterface $calledAt, ?Ticket $ticket = null, ?string $notes = null): VendorServiceLog
     {
         Role::require($actor, 'log vendor visits', Role::ENGINEER, Role::SUPERVISOR);
-        $called = $this->minute($calledAt);
+        $called = $this->toWholeMinute($calledAt);
         $this->assertNotFuture($called, 'call');
         if (!$vendor->is_active) {
             throw new VendorLogRejected("Vendor '{$vendor->name}' is inactive.");
@@ -63,7 +68,7 @@ class VendorService
 
         return DB::transaction(function () use ($vendor, $actor, $called, $ticket, $notes) {
             if ($ticket) {
-                Ticket::whereKey($ticket->id)->lockForUpdate()->firstOrFail();
+                $this->lockTicket($ticket->id);
             }
             $log = VendorServiceLog::create([
                 'vendor_id' => $vendor->id,
@@ -82,17 +87,17 @@ class VendorService
     public function recordArrival(VendorServiceLog $log, User $actor, CarbonInterface $arrivedAt, ?string $technician = null): VendorServiceLog
     {
         Role::require($actor, 'log vendor visits', Role::ENGINEER, Role::SUPERVISOR);
-        $arrived = $this->minute($arrivedAt);
+        $arrived = $this->toWholeMinute($arrivedAt);
         $this->assertNotFuture($arrived, 'arrival');
 
-        return $this->update($log, $actor, 'vendor.arrived', function (VendorServiceLog $l) use ($actor, $arrived, $technician) {
-            if ($l->arrived_at) {
-                throw new VendorLogRejected("Arrival for visit #{$l->id} was already recorded.");
+        return $this->changeVisit($log, $actor, 'vendor.arrived', function (VendorServiceLog $visit) use ($actor, $arrived, $technician) {
+            if ($visit->arrived_at) {
+                throw new VendorLogRejected("Arrival for visit #{$visit->id} was already recorded.");
             }
-            if ($arrived->lt($l->called_at)) {
-                throw new VendorLogRejected("Arrival cannot be before the call ({$l->called_at->format('Y-m-d H:i')}).");
+            if ($arrived->lt($visit->called_at)) {
+                throw new VendorLogRejected("Arrival cannot be before the call ({$visit->called_at->format('Y-m-d H:i')}).");
             }
-            $l->fill(['arrived_at' => $arrived, 'technician' => $technician, 'arrival_recorded_by' => $actor->id]);
+            $visit->fill(['arrived_at' => $arrived, 'technician' => $technician, 'arrival_recorded_by' => $actor->id]);
         });
     }
 
@@ -102,21 +107,21 @@ class VendorService
         if (!in_array($outcome, self::OUTCOMES, true)) {
             throw new VendorLogRejected("Outcome must be 'resolved' or 'not_resolved'.");
         }
-        $closed = $this->minute($closedAt);
+        $closed = $this->toWholeMinute($closedAt);
         $this->assertNotFuture($closed, 'outcome');
 
-        return $this->update($log, $actor, 'vendor.visit_closed', function (VendorServiceLog $l) use ($actor, $outcome, $closed, $notes) {
-            if ($l->outcome !== 'pending') {
-                throw new VendorLogRejected("Visit #{$l->id} is already closed as {$l->outcome}.");
+        return $this->changeVisit($log, $actor, 'vendor.visit_closed', function (VendorServiceLog $visit) use ($actor, $outcome, $closed, $notes) {
+            if ($visit->outcome !== 'pending') {
+                throw new VendorLogRejected("Visit #{$visit->id} is already closed as {$visit->outcome}.");
             }
-            if (!$l->arrived_at) {
-                throw new VendorLogRejected("Record the vendor's arrival for visit #{$l->id} first.");
+            if (!$visit->arrived_at) {
+                throw new VendorLogRejected("Record the vendor's arrival for visit #{$visit->id} first.");
             }
-            if ($closed->lt($l->arrived_at)) {
-                throw new VendorLogRejected("The outcome cannot be before the arrival ({$l->arrived_at->format('Y-m-d H:i')}).");
+            if ($closed->lt($visit->arrived_at)) {
+                throw new VendorLogRejected("The outcome cannot be before the arrival ({$visit->arrived_at->format('Y-m-d H:i')}).");
             }
-            $l->fill(['outcome' => $outcome, 'closed_at' => $closed, 'closed_by' => $actor->id,
-                'notes' => trim(implode("\n", array_filter([$l->notes, $notes]))) ?: null]);
+            $visit->fill(['outcome' => $outcome, 'closed_at' => $closed, 'closed_by' => $actor->id,
+                'notes' => $this->appendNote($visit->notes, $notes)]);
         });
     }
 
@@ -127,49 +132,10 @@ class VendorService
     {
         $min = (int) config('vendors.min_sample', 5);
         $rows = [];
-
         foreach (Vendor::orderBy('name')->get() as $vendor) {
-            $logs = VendorServiceLog::where('vendor_id', $vendor->id)
-                ->when($from, fn ($q) => $q->where('called_at', '>=', $from))
-                ->when($to, fn ($q) => $q->where('called_at', '<', $to))
-                ->get();
-
-            $response = $logs->map->responseMinutes()->filter(fn ($m) => $m !== null)->values()->all();
-            $resolution = $logs->map->resolutionMinutes()->filter(fn ($m) => $m !== null)->values()->all();
-            $resolved = $logs->where('outcome', 'resolved')->count();
-            $notResolved = $logs->where('outcome', 'not_resolved')->count();
-            $finished = $resolved + $notResolved;
-            $sufficient = $finished >= $min;
-
-            $rows[] = [
-                'vendor' => $vendor,
-                'calls' => $logs->count(),
-                'awaiting_arrival' => $logs->whereNull('arrived_at')->count(),
-                'open' => $logs->where('outcome', 'pending')->count(),
-                'resolved' => $resolved,
-                'not_resolved' => $notResolved,
-                'finished' => $finished,
-                'median_response_minutes' => self::median($response),
-                'max_response_minutes' => $response === [] ? null : max($response),
-                'median_resolution_minutes' => self::median($resolution),
-                'sample_sufficient' => $sufficient,
-                'resolution_rate_percent' => $sufficient && $finished > 0 ? intdiv($resolved * 100, $finished) : null,
-                'rank' => null,
-            ];
+            $rows[] = $this->scorecardRow($vendor, $this->visitsCalledIn($vendor, $from, $to), $min);
         }
-
-        // Rank only vendors with enough finished visits, and only when there is someone to compare with.
-        $eligible = array_keys(array_filter($rows, fn ($r) => $r['sample_sufficient'] && $r['median_response_minutes'] !== null));
-        $ranked = count($eligible) >= 2;
-        if ($ranked) {
-            usort($eligible, function ($a, $b) use ($rows) {
-                return [$rows[$a]['median_response_minutes'], $rows[$a]['median_resolution_minutes'] ?? PHP_INT_MAX, $rows[$a]['vendor']->name]
-                    <=> [$rows[$b]['median_response_minutes'], $rows[$b]['median_resolution_minutes'] ?? PHP_INT_MAX, $rows[$b]['vendor']->name];
-            });
-            foreach ($eligible as $position => $index) {
-                $rows[$index]['rank'] = $position + 1;
-            }
-        }
+        $ranked = $this->rankVendorsWithEnoughData($rows);
 
         return ['min_sample' => $min, 'rows' => $rows, 'ranked' => $ranked];
     }
@@ -190,7 +156,72 @@ class VendorService
 
     // ---------------------------------------------------------------------
 
-    private function update(VendorServiceLog $log, User $actor, string $auditType, callable $change): VendorServiceLog
+    private function visitsCalledIn(Vendor $vendor, ?CarbonInterface $from, ?CarbonInterface $to): Collection
+    {
+        return VendorServiceLog::where('vendor_id', $vendor->id)
+            ->when($from, fn ($q) => $q->where('called_at', '>=', $from))
+            ->when($to, fn ($q) => $q->where('called_at', '<', $to))
+            ->get();
+    }
+
+    /** One vendor's figures, computed only from its logged visits. */
+    private function scorecardRow(Vendor $vendor, Collection $visits, int $minSample): array
+    {
+        $response = $visits->map->responseMinutes()->filter(fn ($m) => $m !== null)->values()->all();
+        $resolution = $visits->map->resolutionMinutes()->filter(fn ($m) => $m !== null)->values()->all();
+        $resolved = $visits->where('outcome', 'resolved')->count();
+        $notResolved = $visits->where('outcome', 'not_resolved')->count();
+        $finished = $resolved + $notResolved;
+        $sufficient = $finished >= $minSample;
+
+        return [
+            'vendor' => $vendor,
+            'calls' => $visits->count(),
+            'awaiting_arrival' => $visits->whereNull('arrived_at')->count(),
+            'open' => $visits->where('outcome', 'pending')->count(),
+            'resolved' => $resolved,
+            'not_resolved' => $notResolved,
+            'finished' => $finished,
+            'median_response_minutes' => self::median($response),
+            'max_response_minutes' => $response === [] ? null : max($response),
+            'median_resolution_minutes' => self::median($resolution),
+            'sample_sufficient' => $sufficient,
+            'resolution_rate_percent' => $sufficient && $finished > 0 ? intdiv($resolved * 100, $finished) : null,
+            'rank' => null,
+        ];
+    }
+
+    /**
+     * No ranking claims from tiny samples: only vendors with enough finished visits are
+     * ranked, and only when at least two qualify. Sets 'rank' on those rows.
+     * Order: fastest median response, then fastest median resolution, then name.
+     *
+     * @return bool whether a ranking was made
+     */
+    private function rankVendorsWithEnoughData(array &$rows): bool
+    {
+        $eligible = array_keys(array_filter($rows, fn ($row) => $row['sample_sufficient'] && $row['median_response_minutes'] !== null));
+        if (count($eligible) < 2) {
+            return false;
+        }
+
+        $sortKey = fn (array $row) => [$row['median_response_minutes'], $row['median_resolution_minutes'] ?? PHP_INT_MAX, $row['vendor']->name];
+        usort($eligible, fn ($a, $b) => $sortKey($rows[$a]) <=> $sortKey($rows[$b]));
+        foreach ($eligible as $position => $index) {
+            $rows[$index]['rank'] = $position + 1;
+        }
+
+        return true;
+    }
+
+    /** New outcome notes go on a new line after any notes from the call. */
+    private function appendNote(?string $existing, ?string $new): ?string
+    {
+        return trim(implode("\n", array_filter([$existing, $new]))) ?: null;
+    }
+
+    /** Lock the visit (and its ticket), apply one change, save it and audit it. */
+    private function changeVisit(VendorServiceLog $log, User $actor, string $auditType, callable $change): VendorServiceLog
     {
         return DB::transaction(function () use ($log, $actor, $auditType, $change) {
             if ($log->ticket_id) {
@@ -207,7 +238,7 @@ class VendorService
         });
     }
 
-    private function minute(CarbonInterface $at): Carbon
+    private function toWholeMinute(CarbonInterface $at): Carbon
     {
         return Carbon::instance($at)->copy()->startOfMinute();
     }
@@ -221,16 +252,14 @@ class VendorService
 
     private function payload(VendorServiceLog $log): array
     {
-        $fmt = fn ($t) => $t?->copy()->utc()->format('Y-m-d\TH:i:s\Z');
-
         return [
             'visit_id' => $log->id,
             'vendor_id' => $log->vendor_id,
             'ticket_id' => $log->ticket_id,
-            'called_at' => $fmt($log->called_at),
-            'arrived_at' => $fmt($log->arrived_at),
+            'called_at' => AuditTimestamp::format($log->called_at),
+            'arrived_at' => AuditTimestamp::format($log->arrived_at),
             'outcome' => $log->outcome,
-            'closed_at' => $fmt($log->closed_at),
+            'closed_at' => AuditTimestamp::format($log->closed_at),
         ];
     }
 }

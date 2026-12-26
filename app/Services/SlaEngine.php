@@ -8,9 +8,11 @@ use App\Models\SlaPolicy;
 use App\Models\Ticket;
 use App\Models\TicketEvent;
 use App\Models\User;
+use App\Support\LocksTickets;
 use App\Support\Role;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -27,9 +29,14 @@ use Illuminate\Support\Facades\DB;
  */
 class SlaEngine
 {
+    use LocksTickets;
+
     public function __construct(private AuditChainService $audit)
     {
     }
+
+    /** The two SLA clocks every ticket has, in the order they are reported. */
+    public const CLOCKS = ['response', 'resolution'];
 
     public const PAUSE_REASONS = [
         'parts_on_order' => 'Spare parts on order',
@@ -46,22 +53,8 @@ class SlaEngine
         }
 
         return DB::transaction(function () use ($ticket, $actor, $reasonCode, $note) {
-            $locked = Ticket::whereKey($ticket->id)->lockForUpdate()->firstOrFail();
-
-            if (!in_array($locked->state, TicketService::WAITING_STATES, true)) {
-                throw new TicketWorkflowException(
-                    "SLA can only be paused while awaiting parts or vendor; ticket #{$locked->id} is '{$locked->state}'."
-                );
-            }
-            $policy = SlaPolicy::forSeverity($locked->severity);
-            if (!$policy || !$policy->pause_allowed) {
-                throw new TicketWorkflowException(
-                    "The SLA policy for severity '{$locked->severity}' does not permit pauses."
-                );
-            }
-            if ($this->activePause($locked)) {
-                throw new TicketWorkflowException("Ticket #{$locked->id} already has an active SLA pause.");
-            }
+            $locked = $this->lockTicket($ticket->id);
+            $this->assertPausable($locked);
 
             $now = now();
             $pause = SlaPause::create([
@@ -73,7 +66,7 @@ class SlaEngine
                 'paused_by' => $actor->id,
                 'paused_by_role' => Role::of($actor),
             ]);
-            $this->record($locked, $actor, 'sla_paused', $reasonCode . ($note ? ": {$note}" : ''));
+            TicketEvent::record($locked, $actor, 'sla_paused', $locked->state, $locked->state, $reasonCode . ($note ? ": {$note}" : ''));
             $this->audit->append('sla.paused', [
                 'ticket_id' => $locked->id,
                 'pause_id' => $pause->id,
@@ -90,7 +83,7 @@ class SlaEngine
         Role::require($actor, 'resume an SLA clock', Role::SUPERVISOR);
 
         return DB::transaction(function () use ($ticket, $actor, $note) {
-            $locked = Ticket::whereKey($ticket->id)->lockForUpdate()->firstOrFail();
+            $locked = $this->lockTicket($ticket->id);
             $pause = $this->endActivePause($locked, $actor, $note ?? 'Resumed by supervisor');
             if (!$pause) {
                 throw new TicketWorkflowException("Ticket #{$locked->id} has no active SLA pause to resume.");
@@ -117,7 +110,7 @@ class SlaEngine
             'resumed_by_role' => Role::of($actor),
             'resume_reason' => $reason,
         ]);
-        $this->record($lockedTicket, $actor, 'sla_resumed', $reason);
+        TicketEvent::record($lockedTicket, $actor, 'sla_resumed', $lockedTicket->state, $lockedTicket->state, $reason);
         $this->audit->append('sla.resumed', [
             'ticket_id' => $lockedTicket->id,
             'pause_id' => $pause->id,
@@ -139,24 +132,18 @@ class SlaEngine
         $pauses = SlaPause::where('ticket_id', $ticket->id)->where('paused_at', '<=', $at)->get();
         $policy = SlaPolicy::forSeverity($ticket->severity);
 
-        $start = Carbon::instance($ticket->recorded_at);
-        $entered = fn (string $state) => $events
-            ->first(fn (TicketEvent $e) => $e->to_state === $state && $e->from_state !== $state)?->occurred_at;
-        $assignedAt = $entered('assigned');
-        $verifiedAt = $entered('verified');
-
-        $intervals = $pauses->map(fn (SlaPause $p) => [
-            $p->paused_at,
-            $p->resumed_at && $p->resumed_at->lte($at) ? $p->resumed_at : $at,
-        ])->all();
-        $paused = $pauses->contains(fn (SlaPause $p) => $p->resumed_at === null || $p->resumed_at->gt($at));
+        $reportedAt = Carbon::instance($ticket->recorded_at);
+        $assignedAt = $this->firstEntryInto($events, 'assigned');
+        $verifiedAt = $this->firstEntryInto($events, 'verified');
+        $intervals = $this->pauseIntervalsAsOf($pauses, $at);
+        $paused = $this->isPausedAt($pauses, $at);
 
         return [
             'severity' => $ticket->severity,
             'policy' => $policy,
             'paused' => $paused,
-            'response' => $this->clock($start, $assignedAt, $at, $policy?->response_minutes, $intervals, $paused),
-            'resolution' => $this->clock($start, $verifiedAt, $at, $policy?->resolution_minutes, $intervals, $paused),
+            'response' => $this->measureClock($reportedAt, $assignedAt, $at, $policy?->response_minutes, $intervals, $paused),
+            'resolution' => $this->measureClock($reportedAt, $verifiedAt, $at, $policy?->resolution_minutes, $intervals, $paused),
         ];
     }
 
@@ -168,51 +155,63 @@ class SlaEngine
      */
     public function elapsedMinutes(CarbonInterface $start, CarbonInterface $end, array $pauses = []): int
     {
-        $s = $start->getTimestamp();
-        $e = $end->getTimestamp();
-        if ($e <= $s) {
+        $windowStart = $start->getTimestamp();
+        $windowEnd = $end->getTimestamp();
+        if ($windowEnd <= $windowStart) {
             return 0;
         }
 
-        $clipped = [];
-        foreach ($pauses as [$pStart, $pEnd]) {
-            $a = max($s, $pStart->getTimestamp());
-            $b = min($e, ($pEnd ?? $end)->getTimestamp());
-            if ($b > $a) {
-                $clipped[] = [$a, $b];
-            }
-        }
-        usort($clipped, fn ($x, $y) => $x[0] <=> $y[0]);
+        $pausedSeconds = $this->unionSeconds($this->clipToWindow($pauses, $windowStart, $windowEnd));
 
-        $pausedSeconds = 0;
-        $curStart = $curEnd = null;
-        foreach ($clipped as [$a, $b]) {
-            if ($curEnd === null || $a > $curEnd) {
-                $pausedSeconds += $curEnd === null ? 0 : $curEnd - $curStart;
-                [$curStart, $curEnd] = [$a, $b];
-            } else {
-                $curEnd = max($curEnd, $b);
-            }
-        }
-        $pausedSeconds += $curEnd === null ? 0 : $curEnd - $curStart;
-
-        return intdiv(($e - $s) - $pausedSeconds, 60);
+        return intdiv(($windowEnd - $windowStart) - $pausedSeconds, 60);
     }
 
-    private function clock(Carbon $start, ?CarbonInterface $stoppedAt, Carbon $at, ?int $target, array $pauses, bool $paused): array
+    /**
+     * Cut each pause to [windowStart, windowEnd) as Unix seconds. An open pause
+     * (no end) runs to the window end. Pauses outside the window are dropped.
+     *
+     * @return list<array{0: int, 1: int}>
+     */
+    private function clipToWindow(array $pauses, int $windowStart, int $windowEnd): array
+    {
+        $clipped = [];
+        foreach ($pauses as [$pauseStart, $pauseEnd]) {
+            $clippedStart = max($windowStart, $pauseStart->getTimestamp());
+            $clippedEnd = $pauseEnd === null ? $windowEnd : min($windowEnd, $pauseEnd->getTimestamp());
+            if ($clippedEnd > $clippedStart) {
+                $clipped[] = [$clippedStart, $clippedEnd];
+            }
+        }
+
+        return $clipped;
+    }
+
+    /** Total length of the union of intervals: overlapping or nested pauses are counted once. */
+    private function unionSeconds(array $intervals): int
+    {
+        usort($intervals, fn ($left, $right) => $left[0] <=> $right[0]);
+
+        $total = 0;
+        $runStart = $runEnd = null;
+        foreach ($intervals as [$intervalStart, $intervalEnd]) {
+            if ($runEnd === null || $intervalStart > $runEnd) {
+                $total += $runEnd === null ? 0 : $runEnd - $runStart;
+                [$runStart, $runEnd] = [$intervalStart, $intervalEnd];
+            } else {
+                $runEnd = max($runEnd, $intervalEnd);
+            }
+        }
+
+        return $total + ($runEnd === null ? 0 : $runEnd - $runStart);
+    }
+
+    private function measureClock(Carbon $start, ?CarbonInterface $stoppedAt, Carbon $at, ?int $target, array $pauses, bool $paused): array
     {
         $stopped = $stoppedAt !== null && $stoppedAt->lte($at);
         $end = $stopped ? $stoppedAt : $at;
         $elapsed = $this->elapsedMinutes($start, $end, $pauses);
         $breached = $target !== null && $elapsed > $target;
-
-        $status = match (true) {
-            $target === null => 'no_policy',
-            $stopped => $breached ? 'breached' : 'met',
-            $breached => 'breached',
-            $paused => 'paused',
-            default => 'running',
-        };
+        $status = $this->clockStatus($target, $stopped, $breached, $paused);
 
         return [
             'target_minutes' => $target,
@@ -225,24 +224,66 @@ class SlaEngine
         ];
     }
 
+    /** Decompose Conditional: which label a clock shows. Checked in this order. */
+    private function clockStatus(?int $target, bool $stopped, bool $breached, bool $paused): string
+    {
+        return match (true) {
+            $target === null => 'no_policy',
+            $stopped => $breached ? 'breached' : 'met',
+            $breached => 'breached',
+            $paused => 'paused',
+            default => 'running',
+        };
+    }
+
+    /** When the ticket first moved into $state (events that stay in the same state are ignored). */
+    private function firstEntryInto(Collection $events, string $state): ?CarbonInterface
+    {
+        return $events
+            ->first(fn (TicketEvent $event) => $event->to_state === $state && $event->from_state !== $state)
+            ?->occurred_at;
+    }
+
+    /**
+     * Each pause as [start, end], where a pause still open at $at ends at $at.
+     *
+     * @return list<array{0: CarbonInterface, 1: CarbonInterface}>
+     */
+    private function pauseIntervalsAsOf(Collection $pauses, Carbon $at): array
+    {
+        return $pauses->map(fn (SlaPause $pause) => [
+            $pause->paused_at,
+            $pause->resumed_at && $pause->resumed_at->lte($at) ? $pause->resumed_at : $at,
+        ])->all();
+    }
+
+    private function isPausedAt(Collection $pauses, Carbon $at): bool
+    {
+        return $pauses->contains(fn (SlaPause $pause) => $pause->resumed_at === null || $pause->resumed_at->gt($at));
+    }
+
+    /** A pause needs: a waiting ticket, a policy that allows it, and no pause already running. */
+    private function assertPausable(Ticket $locked): void
+    {
+        if (!in_array($locked->state, TicketService::WAITING_STATES, true)) {
+            throw new TicketWorkflowException(
+                "SLA can only be paused while awaiting parts or vendor; ticket #{$locked->id} is '{$locked->state}'."
+            );
+        }
+        $policy = SlaPolicy::forSeverity($locked->severity);
+        if (!$policy || !$policy->pause_allowed) {
+            throw new TicketWorkflowException(
+                "The SLA policy for severity '{$locked->severity}' does not permit pauses."
+            );
+        }
+        if ($this->activePause($locked)) {
+            throw new TicketWorkflowException("Ticket #{$locked->id} already has an active SLA pause.");
+        }
+    }
+
     private function activePause(Ticket $ticket): ?SlaPause
     {
         return SlaPause::where('ticket_id', $ticket->id)->whereNull('resumed_at')->lockForUpdate()->first();
     }
 
-    private function record(Ticket $ticket, User $actor, string $type, ?string $reason): void
-    {
-        $now = now();
-        TicketEvent::create([
-            'ticket_id' => $ticket->id,
-            'event_type' => $type,
-            'from_state' => $ticket->state,
-            'to_state' => $ticket->state,
-            'actor_id' => $actor->id,
-            'actor_role' => Role::of($actor),
-            'reason' => $reason,
-            'occurred_at' => $now,
-            'recorded_at' => $now,
-        ]);
-    }
 }

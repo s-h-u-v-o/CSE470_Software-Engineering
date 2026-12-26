@@ -8,8 +8,10 @@ use App\Models\PmBooking;
 use App\Models\PmPlan;
 use App\Models\RosterShift;
 use App\Models\User;
+use App\Support\AuditTimestamp;
 use App\Support\RetriesLockConflicts;
 use App\Support\Role;
+use App\Support\TimeSlot;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -47,24 +49,17 @@ class PmBookingService
     public function book(PmPlan $plan, User $engineer, User $actor, CarbonInterface $startsAt): PmBooking
     {
         $this->authorizeFor($actor, $engineer, 'book PM work');
-        $start = Carbon::instance($startsAt)->copy()->startOfMinute();
+        $start = $this->toWholeMinute($startsAt);
 
         return $this->retryOnLockConflict(fn () => DB::transaction(function () use ($plan, $engineer, $actor, $start) {
-            $lockedPlan = PmPlan::whereKey($plan->id)->lockForUpdate()->firstOrFail();
+            $lockedPlan = $this->lockPlan($plan->id);
             $lockedEngineer = $this->lockEngineers([$engineer->id])[$engineer->id];
             $lockedPlan->load(['asset.category', 'category']); // plain reads only after every lock is held
-            $end = $start->copy()->addMinutes(max(1, (int) $lockedPlan->duration_minutes));
+            $slot = TimeSlot::forPlan($lockedPlan, $start);
 
-            $this->assertBookable($lockedPlan, $lockedEngineer, $start, $end);
+            $this->assertBookable($lockedPlan, $lockedEngineer, $slot);
 
-            $booking = PmBooking::create([
-                'pm_plan_id' => $lockedPlan->id,
-                'engineer_id' => $lockedEngineer->id,
-                'starts_at' => $start,
-                'ends_at' => $end,
-                'status' => 'booked',
-                'booked_by' => $actor->id,
-            ]);
+            $booking = $this->createBooking($lockedPlan, $lockedEngineer->id, $slot, $actor);
             $this->audit->append('pm.booked', $this->payload($booking), $actor, $booking);
 
             return $booking;
@@ -75,10 +70,10 @@ class PmBookingService
     public function reschedule(PmBooking $booking, User $actor, CarbonInterface $newStart, ?User $newEngineer, string $reason): PmBooking
     {
         $this->requireReason($reason, 'reschedule');
-        $start = Carbon::instance($newStart)->copy()->startOfMinute();
+        $start = $this->toWholeMinute($newStart);
 
         return $this->retryOnLockConflict(fn () => DB::transaction(function () use ($booking, $actor, $start, $newEngineer, $reason) {
-            $lockedPlan = PmPlan::whereKey($booking->pm_plan_id)->lockForUpdate()->firstOrFail();
+            $lockedPlan = $this->lockPlan($booking->pm_plan_id);
             $targetId = $newEngineer?->id ?? $booking->engineer_id;
             $engineers = $this->lockEngineers([$booking->engineer_id, $targetId]);
             $old = PmBooking::whereKey($booking->id)->lockForUpdate()->firstOrFail();
@@ -89,23 +84,15 @@ class PmBookingService
             $this->authorizeFor($actor, $engineers[$old->engineer_id], 'reschedule this booking');
             $this->authorizeFor($actor, $engineers[$targetId], 'book PM work');
 
-            $end = $start->copy()->addMinutes(max(1, (int) $lockedPlan->duration_minutes));
-            $this->assertBookable($lockedPlan, $engineers[$targetId], $start, $end, ignoreBookingId: $old->id);
+            $slot = TimeSlot::forPlan($lockedPlan, $start);
+            $this->assertBookable($lockedPlan, $engineers[$targetId], $slot, ignoreBookingId: $old->id);
 
-            $old->update(['status' => 'rescheduled', 'closed_at' => now(), 'closed_by' => $actor->id, 'close_reason' => $reason]);
-            $new = PmBooking::create([
-                'pm_plan_id' => $lockedPlan->id,
-                'engineer_id' => $targetId,
-                'starts_at' => $start,
-                'ends_at' => $end,
-                'status' => 'booked',
-                'booked_by' => $actor->id,
-                'rescheduled_from_id' => $old->id,
-            ]);
+            $this->closeBooking($old, 'rescheduled', $actor, $reason);
+            $new = $this->createBooking($lockedPlan, $targetId, $slot, $actor, rescheduledFromId: $old->id);
             $this->audit->append('pm.rescheduled', $this->payload($new) + [
                 'from_booking_id' => $old->id,
                 'from_engineer_id' => $old->engineer_id,
-                'from_starts_at' => $old->starts_at->copy()->utc()->format('Y-m-d\TH:i:s\Z'),
+                'from_starts_at' => AuditTimestamp::format($old->starts_at),
                 'reason' => $reason,
             ], $actor, $new);
 
@@ -118,7 +105,7 @@ class PmBookingService
         $this->requireReason($reason, 'cancel');
 
         return DB::transaction(function () use ($booking, $actor, $reason) {
-            $lockedPlan = PmPlan::whereKey($booking->pm_plan_id)->lockForUpdate()->firstOrFail();
+            $lockedPlan = $this->lockPlan($booking->pm_plan_id);
             $engineer = $this->lockEngineers([$booking->engineer_id])[$booking->engineer_id];
             $locked = PmBooking::whereKey($booking->id)->lockForUpdate()->firstOrFail();
             $locked->setRelation('plan', $lockedPlan);
@@ -126,7 +113,7 @@ class PmBookingService
             $this->assertOpen($locked);
             $this->authorizeFor($actor, $engineer, 'cancel this booking');
 
-            $locked->update(['status' => 'cancelled', 'closed_at' => now(), 'closed_by' => $actor->id, 'close_reason' => $reason]);
+            $this->closeBooking($locked, 'cancelled', $actor, $reason);
             $this->audit->append('pm.booking_cancelled', $this->payload($locked) + ['reason' => $reason], $actor, $locked);
 
             $booking->setRawAttributes($locked->getAttributes(), true);
@@ -136,67 +123,106 @@ class PmBookingService
     }
 
     // ---------------------------------------------------------------------
+    // The conflict guard: every rule a slot must pass, checked in this order.
 
     /** @throws PmBookingRejected */
-    private function assertBookable(PmPlan $plan, User $engineer, Carbon $start, Carbon $end, ?int $ignoreBookingId = null): void
+    private function assertBookable(PmPlan $plan, User $engineer, TimeSlot $slot, ?int $ignoreBookingId = null): void
+    {
+        $this->assertPlanActive($plan);
+        $this->assertNotInPast($slot);
+        $this->assertIsEngineer($engineer);
+        $this->assertAuthorizedForCategory($plan, $engineer, $slot);
+        $this->assertRostered($engineer, $slot);
+        $this->assertInsideMaintenanceWindow($plan, $slot);
+        $this->assertPlanHasNoOpenBooking($plan, $ignoreBookingId);
+        $this->assertEngineerIsFree($engineer, $slot, $ignoreBookingId);
+    }
+
+    private function assertPlanActive(PmPlan $plan): void
     {
         if (!$plan->is_active) {
             throw new PmBookingRejected("PM plan #{$plan->id} is inactive and cannot be booked.");
         }
-        if ($start->lt(now()->startOfMinute())) {
+    }
+
+    private function assertNotInPast(TimeSlot $slot): void
+    {
+        if ($slot->start->lt(now()->startOfMinute())) {
             throw new PmBookingRejected('A PM slot cannot start in the past.');
         }
+    }
+
+    private function assertIsEngineer(User $engineer): void
+    {
         if (!Role::is($engineer, Role::ENGINEER)) {
             throw new PmBookingRejected("User #{$engineer->id} is not a biomedical engineer.");
         }
+    }
 
-        $categoryId = (int) ($plan->asset?->asset_category_id ?? $plan->asset_category_id);
-        $categoryName = $plan->asset?->category?->name ?? $plan->category?->name;
-        $slot = $this->label($start, $end);
-
+    private function assertAuthorizedForCategory(PmPlan $plan, User $engineer, TimeSlot $slot): void
+    {
         $authorized = OperatorAuthorization::where('user_id', $engineer->id)
-            ->where('asset_category_id', $categoryId)
-            ->where('valid_from', '<=', $start)->where('valid_to', '>=', $end)
+            ->where('asset_category_id', $this->categoryId($plan))
+            ->where('valid_from', '<=', $slot->start)->where('valid_to', '>=', $slot->end)
             ->exists();
         if (!$authorized) {
-            throw new PmBookingRejected("{$engineer->name} has no valid authorization for {$categoryName} covering {$slot}.");
+            throw new PmBookingRejected("{$engineer->name} has no valid authorization for {$this->categoryName($plan)} covering {$slot->label()}.");
         }
+    }
 
+    private function assertRostered(User $engineer, TimeSlot $slot): void
+    {
         $rostered = RosterShift::where('user_id', $engineer->id)
-            ->where('start_time', '<=', $start)->where('end_time', '>=', $end)
+            ->where('start_time', '<=', $slot->start)->where('end_time', '>=', $slot->end)
             ->exists();
         if (!$rostered) {
-            throw new PmBookingRejected("{$engineer->name} has no roster shift covering {$slot}.");
+            throw new PmBookingRejected("{$engineer->name} has no roster shift covering {$slot->label()}.");
         }
+    }
 
-        [$windowStart, $windowEnd] = $this->operatingWindow($categoryName, $start);
-        if ($windowStart === null || $start->lt($windowStart) || $end->gt($windowEnd)) {
+    private function assertInsideMaintenanceWindow(PmPlan $plan, TimeSlot $slot): void
+    {
+        $categoryName = $this->categoryName($plan);
+        [$windowStart, $windowEnd] = $this->operatingWindow($categoryName, $slot->start);
+        if ($windowStart === null || $slot->start->lt($windowStart) || $slot->end->gt($windowEnd)) {
             $window = $windowStart ? $windowStart->format('H:i') . '-' . $windowEnd->format('H:i') : 'closed that day';
-            throw new PmBookingRejected("{$slot} is outside the {$categoryName} maintenance window ({$window}).");
+            throw new PmBookingRejected("{$slot->label()} is outside the {$categoryName} maintenance window ({$window}).");
         }
+    }
 
+    /** One open booking per plan. A booking that started before the last completed PM is done, so it does not count. */
+    private function assertPlanHasNoOpenBooking(PmPlan $plan, ?int $ignoreBookingId): void
+    {
         $planBooking = PmBooking::booked()->where('pm_plan_id', $plan->id)
             ->when($ignoreBookingId, fn ($q) => $q->whereKeyNot($ignoreBookingId))
             ->when($plan->last_completed_at, fn ($q) => $q->where('starts_at', '>', $plan->last_completed_at))
             ->orderBy('id')->lockForUpdate()->first();
         if ($planBooking) {
+            $existing = new TimeSlot($planBooking->starts_at, $planBooking->ends_at);
             throw new PmBookingRejected(
-                "PM plan #{$plan->id} already has an open booking (#{$planBooking->id}, {$this->label($planBooking->starts_at, $planBooking->ends_at)}). Reschedule that booking instead."
-            );
-        }
-
-        $clash = PmBooking::booked()->where('engineer_id', $engineer->id)->overlapping($start, $end)
-            ->when($ignoreBookingId, fn ($q) => $q->whereKeyNot($ignoreBookingId))
-            ->orderBy('starts_at')->lockForUpdate()->first();
-        if ($clash) {
-            throw new PmBookingRejected(
-                "{$engineer->name} is already booked {$this->label($clash->starts_at, $clash->ends_at)} (booking #{$clash->id})."
+                "PM plan #{$plan->id} already has an open booking (#{$planBooking->id}, {$existing->label()}). Reschedule that booking instead."
             );
         }
     }
 
+    /** No double-booking: the engineer has no other booked slot overlapping this one. */
+    private function assertEngineerIsFree(User $engineer, TimeSlot $slot, ?int $ignoreBookingId): void
+    {
+        $clash = PmBooking::booked()->where('engineer_id', $engineer->id)->overlapping($slot->start, $slot->end)
+            ->when($ignoreBookingId, fn ($q) => $q->whereKeyNot($ignoreBookingId))
+            ->orderBy('starts_at')->lockForUpdate()->first();
+        if ($clash) {
+            $taken = new TimeSlot($clash->starts_at, $clash->ends_at);
+            throw new PmBookingRejected(
+                "{$engineer->name} is already booked {$taken->label()} (booking #{$clash->id})."
+            );
+        }
+    }
+
+    // ---------------------------------------------------------------------
+
     /** @return array{0: ?Carbon, 1: ?Carbon} the operating window on $day, or [null, null] if closed */
-    private function operatingWindow(?string $categoryName, Carbon $day): array
+    private function operatingWindow(?string $categoryName, CarbonInterface $day): array
     {
         $config = config('availability', []);
         $schedule = array_merge(
@@ -213,6 +239,22 @@ class PmBookingService
         ];
     }
 
+    /** The plan targets one asset or one category; either way, this is the category. */
+    private function categoryId(PmPlan $plan): int
+    {
+        return (int) ($plan->asset?->asset_category_id ?? $plan->asset_category_id);
+    }
+
+    private function categoryName(PmPlan $plan): ?string
+    {
+        return $plan->asset?->category?->name ?? $plan->category?->name;
+    }
+
+    private function lockPlan(int $planId): PmPlan
+    {
+        return PmPlan::whereKey($planId)->lockForUpdate()->firstOrFail();
+    }
+
     /** @return array<int, User> keyed by id, locked in id order */
     private function lockEngineers(array $ids): array
     {
@@ -220,6 +262,29 @@ class PmBookingService
         sort($ids);
 
         return User::whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get()->keyBy('id')->all();
+    }
+
+    private function createBooking(PmPlan $plan, int $engineerId, TimeSlot $slot, User $actor, ?int $rescheduledFromId = null): PmBooking
+    {
+        $attributes = [
+            'pm_plan_id' => $plan->id,
+            'engineer_id' => $engineerId,
+            'starts_at' => $slot->start,
+            'ends_at' => $slot->end,
+            'status' => 'booked',
+            'booked_by' => $actor->id,
+        ];
+        if ($rescheduledFromId !== null) {
+            $attributes['rescheduled_from_id'] = $rescheduledFromId;
+        }
+
+        return PmBooking::create($attributes);
+    }
+
+    /** Rescheduled and cancelled bookings keep their row, with who closed it, when and why. */
+    private function closeBooking(PmBooking $booking, string $status, User $actor, string $reason): void
+    {
+        $booking->update(['status' => $status, 'closed_at' => now(), 'closed_by' => $actor->id, 'close_reason' => $reason]);
     }
 
     private function assertOpen(PmBooking $booking): void
@@ -248,9 +313,9 @@ class PmBookingService
         }
     }
 
-    private function label(CarbonInterface $start, CarbonInterface $end): string
+    private function toWholeMinute(CarbonInterface $time): Carbon
     {
-        return $start->format('Y-m-d H:i') . '-' . $end->format('H:i');
+        return Carbon::instance($time)->copy()->startOfMinute();
     }
 
     private function payload(PmBooking $booking): array
@@ -259,8 +324,8 @@ class PmBookingService
             'booking_id' => $booking->id,
             'pm_plan_id' => $booking->pm_plan_id,
             'engineer_id' => $booking->engineer_id,
-            'starts_at' => $booking->starts_at->copy()->utc()->format('Y-m-d\TH:i:s\Z'),
-            'ends_at' => $booking->ends_at->copy()->utc()->format('Y-m-d\TH:i:s\Z'),
+            'starts_at' => AuditTimestamp::format($booking->starts_at),
+            'ends_at' => AuditTimestamp::format($booking->ends_at),
         ];
     }
 }

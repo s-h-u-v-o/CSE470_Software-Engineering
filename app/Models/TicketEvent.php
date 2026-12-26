@@ -2,8 +2,10 @@
 
 namespace App\Models;
 
-use LogicException;
+use App\Support\Role;
+use App\Support\SeverityChange;
 use Illuminate\Database\Eloquent\Model;
+use LogicException;
 
 /** Append-only ticket history. Posted events are never edited or deleted. */
 class TicketEvent extends Model
@@ -22,6 +24,36 @@ class TicketEvent extends Model
     {
         static::updating(fn () => throw new LogicException('Ticket events are append-only.'));
         static::deleting(fn () => throw new LogicException('Ticket events are append-only.'));
+    }
+
+    /**
+     * Append one history row for a ticket, stamped with the actor's role and the current time.
+     * Shared by TicketService (workflow steps) and SlaEngine (pause / resume).
+     */
+    public static function record(
+        Ticket $ticket,
+        User $actor,
+        string $type,
+        ?string $fromState,
+        ?string $toState,
+        ?string $reason,
+        ?SeverityChange $severity = null,
+    ): self {
+        $now = now();
+
+        return static::create([
+            'ticket_id' => $ticket->id,
+            'event_type' => $type,
+            'from_state' => $fromState,
+            'to_state' => $toState,
+            'from_severity' => $severity?->from,
+            'to_severity' => $severity?->to,
+            'actor_id' => $actor->id,
+            'actor_role' => Role::of($actor),
+            'reason' => $reason,
+            'occurred_at' => $now,
+            'recorded_at' => $now,
+        ]);
     }
 
     public function ticket()

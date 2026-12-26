@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Console\Commands\Concerns\WaitsForStartSignal;
 use App\Exceptions\PmBookingRejected;
 use App\Models\PmPlan;
 use App\Models\User;
@@ -16,6 +17,8 @@ use Illuminate\Support\Carbon;
  */
 class BookPmSlotCommand extends Command
 {
+    use WaitsForStartSignal;
+
     protected $signature = 'pm:book {plan : PM plan id} {engineer : Engineer user id} {start : Slot start, e.g. "2026-12-16 09:00"}
         {--actor= : User making the booking (defaults to the engineer)}
         {--start-at= : Unix time (float) to wait for, so racing processes start together}';
@@ -24,11 +27,7 @@ class BookPmSlotCommand extends Command
 
     public function handle(PmBookingService $bookings): int
     {
-        if ($startAt = (float) $this->option('start-at')) {
-            while (($wait = $startAt - microtime(true)) > 0) {
-                usleep((int) min($wait * 1_000_000, 50_000));
-            }
-        }
+        $this->waitForStartSignal();
 
         try {
             $engineer = User::findOrFail((int) $this->argument('engineer'));

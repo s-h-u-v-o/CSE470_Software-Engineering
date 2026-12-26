@@ -6,6 +6,7 @@ use App\Exceptions\TicketWorkflowException;
 use App\Models\Ticket;
 use App\Models\TicketEscalation;
 use App\Models\User;
+use App\Support\LocksTickets;
 use App\Support\Role;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -25,6 +26,8 @@ use Illuminate\Support\Facades\DB;
  */
 class EscalationService
 {
+    use LocksTickets;
+
     public function __construct(private SlaEngine $sla, private AuditChainService $audit)
     {
     }
@@ -48,51 +51,24 @@ class EscalationService
         $now ??= now();
 
         return DB::transaction(function () use ($ticketId, $now) {
-            $ticket = Ticket::whereKey($ticketId)->lockForUpdate()->firstOrFail();
+            $ticket = $this->lockTicket($ticketId);
             if ($ticket->state === 'closed') {
                 return [];
             }
 
-            $chain = config('escalation.chain');
-            $step = (int) config('escalation.step_minutes');
             $sla = $this->sla->evaluate($ticket, $now);
             $created = [];
 
-            foreach (['response', 'resolution'] as $clock) {
-                $c = $sla[$clock];
-                if (!$c['breached']) {
+            foreach (SlaEngine::CLOCKS as $clock) {
+                $clockResult = $sla[$clock];
+                if (!$clockResult['breached']) {
                     continue;
                 }
-                $last = TicketEscalation::where('ticket_id', $ticket->id)->where('clock', $clock)
-                    ->orderByDesc('level')->lockForUpdate()->first();
-
-                if (!$last) {
-                    $level = 1;
-                } elseif (!$c['stopped'] && $last->acknowledged_at === null && $last->level < count($chain)
-                    && $last->escalated_at->diffInMinutes($now, true) >= $step) {
-                    $level = $last->level + 1;
-                } else {
+                $level = $this->nextLevel($this->latestEscalation($ticket->id, $clock), $clockResult, $now);
+                if ($level === null) {
                     continue;
                 }
-
-                $escalation = TicketEscalation::create([
-                    'ticket_id' => $ticket->id,
-                    'clock' => $clock,
-                    'level' => $level,
-                    'to_role' => $chain[$level - 1],
-                    'elapsed_minutes' => $c['elapsed_minutes'],
-                    'target_minutes' => $c['target_minutes'],
-                    'escalated_at' => $now,
-                ]);
-                $this->audit->append('ticket.escalated', [
-                    'ticket_id' => $ticket->id,
-                    'clock' => $clock,
-                    'level' => $level,
-                    'to_role' => $escalation->to_role,
-                    'elapsed_minutes' => $c['elapsed_minutes'],
-                    'target_minutes' => $c['target_minutes'],
-                ], null, $escalation);
-                $created[] = $escalation;
+                $created[] = $this->recordEscalation($ticket, $clock, $level, $clockResult, $now);
             }
 
             return $created;
@@ -103,7 +79,7 @@ class EscalationService
     public function acknowledge(TicketEscalation $escalation, User $actor, ?string $note = null): TicketEscalation
     {
         return DB::transaction(function () use ($escalation, $actor, $note) {
-            Ticket::whereKey($escalation->ticket_id)->lockForUpdate()->firstOrFail();
+            $this->lockTicket($escalation->ticket_id);
             $locked = TicketEscalation::whereKey($escalation->id)->lockForUpdate()->firstOrFail();
 
             if (!Role::is($actor, $locked->to_role, Role::ADMINISTRATOR)) {
@@ -132,5 +108,56 @@ class EscalationService
 
             return $escalation;
         });
+    }
+
+    // ---------------------------------------------------------------------
+
+    /** The highest-level escalation already recorded for this ticket's clock, locked. */
+    private function latestEscalation(int $ticketId, string $clock): ?TicketEscalation
+    {
+        return TicketEscalation::where('ticket_id', $ticketId)->where('clock', $clock)
+            ->orderByDesc('level')->lockForUpdate()->first();
+    }
+
+    /**
+     * Decompose Conditional. A first breach goes to level 1. After that, it climbs one
+     * level only if the clock is still running, nobody acknowledged the last level, the
+     * chain has a next level, and step_minutes have passed. Otherwise: no new escalation.
+     */
+    private function nextLevel(?TicketEscalation $last, array $clockResult, Carbon $now): ?int
+    {
+        if (!$last) {
+            return 1;
+        }
+
+        $mayClimb = !$clockResult['stopped']
+            && $last->acknowledged_at === null
+            && $last->level < count(config('escalation.chain'))
+            && $last->escalated_at->diffInMinutes($now, true) >= (int) config('escalation.step_minutes');
+
+        return $mayClimb ? $last->level + 1 : null;
+    }
+
+    private function recordEscalation(Ticket $ticket, string $clock, int $level, array $clockResult, Carbon $now): TicketEscalation
+    {
+        $escalation = TicketEscalation::create([
+            'ticket_id' => $ticket->id,
+            'clock' => $clock,
+            'level' => $level,
+            'to_role' => config('escalation.chain')[$level - 1],
+            'elapsed_minutes' => $clockResult['elapsed_minutes'],
+            'target_minutes' => $clockResult['target_minutes'],
+            'escalated_at' => $now,
+        ]);
+        $this->audit->append('ticket.escalated', [
+            'ticket_id' => $ticket->id,
+            'clock' => $clock,
+            'level' => $level,
+            'to_role' => $escalation->to_role,
+            'elapsed_minutes' => $clockResult['elapsed_minutes'],
+            'target_minutes' => $clockResult['target_minutes'],
+        ], null, $escalation);
+
+        return $escalation;
     }
 }
