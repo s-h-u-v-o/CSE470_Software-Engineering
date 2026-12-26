@@ -7,7 +7,6 @@
 
 @section('content')
 <div class="space-y-8">
-    @include('partials.flash')
 
     <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
         <div class="px-6 py-5 border-b border-slate-200 bg-slate-50">

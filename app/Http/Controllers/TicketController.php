@@ -2,19 +2,24 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\HandlesDomainActions;
 use App\Models\Asset;
 use App\Models\Ticket;
 use App\Models\User;
+use App\Services\SlaEngine;
 use App\Services\TicketService;
+use App\Support\Role;
 use Illuminate\Http\Request;
 
 class TicketController extends Controller
 {
-    public function index()
+    use HandlesDomainActions;
+
+    public function index(SlaEngine $slaEngine)
     {
         $tickets = Ticket::with(['asset', 'assignee'])->latest()->get();
         $assets = Asset::where('lifecycle_state', 'commissioned')->get(); 
-        $sla = []; 
+        $sla = $tickets->mapWithKeys(fn (Ticket $ticket) => [$ticket->id => $slaEngine->evaluate($ticket)])->all();
         return view('tickets.index', compact('tickets', 'assets', 'sla'));
     }
 
@@ -40,9 +45,74 @@ class TicketController extends Controller
         }
     }
 
-    public function show(Ticket $ticket)
+    public function show(Ticket $ticket, SlaEngine $slaEngine, TicketService $service)
     {
-        return view('tickets.show', compact('ticket'));
+        $ticket->load(['asset', 'reporter', 'assignee', 'events.actor', 'slaPauses.pausedBy', 'slaPauses.resumedBy']);
+
+        return view('tickets.show', [
+            'ticket' => $ticket,
+            'sla' => $slaEngine->evaluate($ticket),
+            'blocks' => $service->blocksReadiness($ticket),
+            'engineers' => User::where('role', Role::ENGINEER)->orderBy('name')->get(),
+            'pauseReasons' => SlaEngine::PAUSE_REASONS,
+        ]);
+    }
+
+    /** A supervisor gives a triaged ticket to an engineer. Engineers use the claim button instead. */
+    public function assign(Request $request, Ticket $ticket, TicketService $service)
+    {
+        $data = $request->validate(['engineer_id' => 'required|integer|exists:users,id']);
+
+        return $this->attempt(
+            fn () => $service->assign($ticket, $this->actor($request), User::findOrFail($data['engineer_id'])),
+            'Engineer assigned.'
+        );
+    }
+
+    /** Every step after assignment. The service decides who may do it and from which state. */
+    public function transition(Request $request, Ticket $ticket, TicketService $service)
+    {
+        $data = $request->validate([
+            'action' => 'required|in:await_parts,await_vendor,resume_work,repaired,verify_pass,verify_fail,close',
+            'reason' => 'nullable|string|max:2000',
+        ]);
+        $reason = $data['reason'] ?? null;
+
+        return $this->attempt(function () use ($request, $ticket, $service, $data, $reason) {
+            $actor = $this->actor($request);
+            match ($data['action']) {
+                'await_parts' => $service->awaitParts($ticket, $actor, (string) $reason),
+                'await_vendor' => $service->awaitVendor($ticket, $actor, (string) $reason),
+                'resume_work' => $service->resumeWork($ticket, $actor, $reason),
+                'repaired' => $service->markRepaired($ticket, $actor, $reason),
+                'verify_pass' => $service->verify($ticket, $actor, true, $reason),
+                'verify_fail' => $service->verify($ticket, $actor, false, $reason),
+                'close' => $service->close($ticket, $actor, $reason),
+            };
+        }, 'Ticket updated.');
+    }
+
+    public function pauseSla(Request $request, Ticket $ticket, SlaEngine $slaEngine)
+    {
+        $data = $request->validate([
+            'reason_code' => 'required|in:'.implode(',', array_keys(SlaEngine::PAUSE_REASONS)),
+            'note' => 'nullable|string|max:2000',
+        ]);
+
+        return $this->attempt(
+            fn () => $slaEngine->pause($ticket, $this->actor($request), $data['reason_code'], $data['note'] ?? null),
+            'SLA clock paused.'
+        );
+    }
+
+    public function resumeSla(Request $request, Ticket $ticket, SlaEngine $slaEngine)
+    {
+        $data = $request->validate(['note' => 'nullable|string|max:2000']);
+
+        return $this->attempt(
+            fn () => $slaEngine->resume($ticket, $this->actor($request), $data['note'] ?? null),
+            'SLA clock resumed.'
+        );
     }
 
     public function triage(Request $request, Ticket $ticket, TicketService $service)
@@ -74,13 +144,5 @@ class TicketController extends Controller
         } catch (\Exception $e) {
             return back()->with('error', $e->getMessage());
         }
-    }
-
-    private function actor(Request $request): User
-    {
-        $actor = $request->user();
-        abort_unless($actor instanceof User, 403, 'Authentication required.');
-
-        return $actor;
     }
 }
