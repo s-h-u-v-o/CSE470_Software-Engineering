@@ -98,6 +98,10 @@ Route::middleware('auth')->group(function () {
     Route::get('/tickets/{ticket}', [TicketController::class, 'show'])->name('tickets.show');
     Route::post('/tickets/{ticket}/triage', [TicketController::class, 'triage'])->name('tickets.triage');
     Route::post('/tickets/{ticket}/reclassify', [TicketController::class, 'reclassify'])->name('tickets.reclassify');
+    Route::post('/tickets/{ticket}/assign', [TicketController::class, 'assign'])->name('tickets.assign');
+    Route::post('/tickets/{ticket}/transition', [TicketController::class, 'transition'])->name('tickets.transition');
+    Route::post('/tickets/{ticket}/sla/pause', [TicketController::class, 'pauseSla'])->name('tickets.sla.pause');
+    Route::post('/tickets/{ticket}/sla/resume', [TicketController::class, 'resumeSla'])->name('tickets.sla.resume');
 
     // --- Claims & Escalations (F17, F19) ---
     Route::get('/escalations', [EscalationController::class, 'index'])->name('escalations.index');

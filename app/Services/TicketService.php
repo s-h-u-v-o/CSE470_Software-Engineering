@@ -48,8 +48,11 @@ class TicketService
         'closed' => [],
     ];
 
-    public function __construct(private SlaEngine $sla, private AuditChainService $audit)
-    {
+    public function __construct(
+        private SlaEngine $sla,
+        private AuditChainService $audit,
+        private TicketDowntimeRecorder $downtime,
+    ) {
     }
 
     /**
@@ -73,6 +76,7 @@ class TicketService
             $locked->state = 'assigned';
             $locked->save();
             TicketEvent::record($locked, $engineer, 'claimed', 'triaged', 'assigned', 'Claimed by engineer');
+            $this->downtime->sync($locked, $engineer, $this->blocksReadiness($locked));
             $this->audit->append('ticket.claimed', [
                 'ticket_id' => $locked->id,
                 'asset_id' => $locked->asset_id,
@@ -110,6 +114,7 @@ class TicketService
                 'recorded_at' => $now,
             ]);
             TicketEvent::record($ticket, $reporter, 'reported', null, 'reported', 'Fault reported', new SeverityChange(null, $provisionalSeverity));
+            $this->downtime->sync($ticket, $reporter, $this->blocksReadiness($ticket));
             $this->audit->append('ticket.reported', [
                 'ticket_id' => $ticket->id,
                 'asset_id' => $ticket->asset_id,
@@ -222,6 +227,7 @@ class TicketService
             $locked->severity = $newSeverity;
             $locked->save();
             TicketEvent::record($locked, $actor, 'severity_reclassified', $locked->state, $locked->state, $reason, new SeverityChange($from, $newSeverity));
+            $this->downtime->sync($locked, $actor, $this->blocksReadiness($locked));
             $this->audit->append('ticket.severity_reclassified', [
                 'ticket_id' => $locked->id,
                 'asset_id' => $locked->asset_id,
@@ -293,6 +299,7 @@ class TicketService
             TicketEvent::record($locked, $actor, $eventType, $from, $to, $reason, $severityChange);
 
             $this->endPauseIfLeavingWaitingState($locked, $actor, $from, $to);
+            $this->downtime->sync($locked, $actor, $this->blocksReadiness($locked));
             $this->audit->append('ticket.'.$eventType, [
                 'ticket_id' => $locked->id,
                 'asset_id' => $locked->asset_id,

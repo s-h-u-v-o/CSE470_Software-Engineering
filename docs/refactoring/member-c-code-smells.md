@@ -43,7 +43,7 @@ TicketEvent::record($locked, $actor, 'severity_reclassified', $locked->state, $l
 
 ## Step 2: Extract Method (one `lockTicket()` helper)
 
-**Smell:** Duplicated Code, literal (slide 28). The line below was copied **10 times** across 5 services:
+**Smell:** Duplicated Code, literal (slide 28). The line below was written in **8 places** across 5 services:
 
 ```php
 Ticket::whereKey($id)->lockForUpdate()->firstOrFail();
@@ -111,7 +111,7 @@ $level = $this->nextLevel($this->latestEscalation($ticket->id, $clock), $clockRe
 
 ## Step 6: Extract Method + Introduce Parameter Object in PM booking (F15)
 
-**Smell:** Long Method. `assertBookable()` was 55 lines doing six checks. It is now a list of named checks, run in the **same order with the same messages**:
+**Smell:** Long Method. `assertBookable()` was 55 lines doing eight checks. It is now a list of named checks, run in the **same order with the same messages**:
 
 ```php
 private function assertBookable(PmPlan $plan, User $engineer, TimeSlot $slot, ?int $ignoreBookingId = null): void
@@ -167,7 +167,7 @@ The lock order, and the rule "take every lock before any plain read" (the fix fo
 | Comments | "leaving waiting ends the pause", "rank only vendors with enough…" | Extract Method (the name replaces the comment) |
 | Long Method | `assertBookable`, `escalateTicket`, `scorecard`, `elapsedMinutes`, `move`, `claim`, `reclassify`, `pause` | Extract Method, Decompose Conditional |
 | Long Parameter List | `record()` (8 values), `$start` / `$end` pairs | Introduce Parameter Object (`SeverityChange`, `TimeSlot`) |
-| Duplicated Code (literal) | ticket lock ×10, start-signal loop ×2, booking create / close | Extract Method |
+| Duplicated Code (literal) | ticket lock ×8, start-signal loop ×2, booking create / close | Extract Method |
 | Duplicated Code (data) | `['response', 'resolution']`, audit timestamp format | One constant / one helper |
 | Feature Envy | history-row building in two services | Move Method → `TicketEvent::record()` |
 

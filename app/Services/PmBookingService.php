@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\DB;
  *
  * A booking puts one PM plan's work on one engineer for [start, start + duration).
  * Every book and reschedule re-checks, inside the transaction, under row locks:
+ *   - the machine is not retired;
  *   - the start is not in the past;
  *   - the engineer is a biomedical engineer authorized for the plan's category for the whole slot;
  *   - a roster shift covers the whole slot;
@@ -129,6 +130,7 @@ class PmBookingService
     private function assertBookable(PmPlan $plan, User $engineer, TimeSlot $slot, ?int $ignoreBookingId = null): void
     {
         $this->assertPlanActive($plan);
+        $this->assertMachineNotRetired($plan);
         $this->assertNotInPast($slot);
         $this->assertIsEngineer($engineer);
         $this->assertAuthorizedForCategory($plan, $engineer, $slot);
@@ -142,6 +144,13 @@ class PmBookingService
     {
         if (!$plan->is_active) {
             throw new PmBookingRejected("PM plan #{$plan->id} is inactive and cannot be booked.");
+        }
+    }
+
+    private function assertMachineNotRetired(PmPlan $plan): void
+    {
+        if ($plan->asset?->lifecycle_state === 'retired') {
+            throw new PmBookingRejected("{$plan->asset->name} is retired, so its maintenance cannot be booked.");
         }
     }
 
@@ -190,12 +199,11 @@ class PmBookingService
         }
     }
 
-    /** One open booking per plan. A booking that started before the last completed PM is done, so it does not count. */
+    /** One open booking per plan. Done bookings do not count (see PmBooking::scopeDone). */
     private function assertPlanHasNoOpenBooking(PmPlan $plan, ?int $ignoreBookingId): void
     {
-        $planBooking = PmBooking::booked()->where('pm_plan_id', $plan->id)
+        $planBooking = PmBooking::open()->where('pm_plan_id', $plan->id)
             ->when($ignoreBookingId, fn ($q) => $q->whereKeyNot($ignoreBookingId))
-            ->when($plan->last_completed_at, fn ($q) => $q->where('starts_at', '>', $plan->last_completed_at))
             ->orderBy('id')->lockForUpdate()->first();
         if ($planBooking) {
             $existing = new TimeSlot($planBooking->starts_at, $planBooking->ends_at);
@@ -205,10 +213,10 @@ class PmBookingService
         }
     }
 
-    /** No double-booking: the engineer has no other booked slot overlapping this one. */
+    /** No double-booking: the engineer has no other open booking overlapping this slot. */
     private function assertEngineerIsFree(User $engineer, TimeSlot $slot, ?int $ignoreBookingId): void
     {
-        $clash = PmBooking::booked()->where('engineer_id', $engineer->id)->overlapping($slot->start, $slot->end)
+        $clash = PmBooking::open()->where('engineer_id', $engineer->id)->overlapping($slot->start, $slot->end)
             ->when($ignoreBookingId, fn ($q) => $q->whereKeyNot($ignoreBookingId))
             ->orderBy('starts_at')->lockForUpdate()->first();
         if ($clash) {
@@ -293,7 +301,7 @@ class PmBookingService
             throw new PmBookingRejected("Booking #{$booking->id} is {$booking->status} and can no longer change.");
         }
         if ($booking->isDone()) {
-            throw new PmBookingRejected("Booking #{$booking->id} is done: the PM was completed after it started.");
+            throw new PmBookingRejected("Booking #{$booking->id} is done: this maintenance has already been completed.");
         }
     }
 

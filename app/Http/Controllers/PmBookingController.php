@@ -23,12 +23,13 @@ class PmBookingController extends Controller
     public function index()
     {
         return view('pm.bookings', [
-            'open' => PmBooking::with(['plan.asset', 'plan.category', 'engineer'])->booked()->orderBy('starts_at')->get()
-                ->reject(fn (PmBooking $b) => $b->isDone())->values(),
+            'open' => PmBooking::with(['plan.asset', 'plan.category', 'engineer'])->open()->orderBy('starts_at')->get(),
             'history' => PmBooking::with(['plan.asset', 'plan.category', 'engineer'])
-                ->where(fn ($q) => $q->where('status', '!=', 'booked')->orWhere('starts_at', '<', now()))
+                ->where(fn ($q) => $q->where('status', '!=', 'booked')->orWhere('starts_at', '<', now())->orWhere(fn ($done) => $done->done()))
                 ->latest('updated_at')->limit(25)->get(),
-            'plans' => PmPlan::with(['asset', 'category'])->active()->orderBy('next_due_at')->get(),
+            'plans' => PmPlan::with(['asset', 'category'])->active()
+                ->whereDoesntHave('asset', fn ($asset) => $asset->where('lifecycle_state', 'retired'))
+                ->orderBy('next_due_at')->get(),
             'engineers' => User::where('role', Role::ENGINEER)->orderBy('name')->get(),
         ]);
     }
