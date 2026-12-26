@@ -43,18 +43,42 @@ class PmBooking extends Model
         return $query->where('status', 'booked');
     }
 
+    /**
+     * Done: the plan's PM was completed after this booking was made (even if the
+     * work finished before the booked time), or at/after the booked start.
+     */
+    public function scopeDone(Builder $query): Builder
+    {
+        return $query->booked()->whereHas('plan', fn (Builder $plan) => $this->completedForBooking($plan));
+    }
+
+    /** Booked and not done: it still holds the plan's slot and the engineer's time. */
+    public function scopeOpen(Builder $query): Builder
+    {
+        return $query->booked()->whereDoesntHave('plan', fn (Builder $plan) => $this->completedForBooking($plan));
+    }
+
+    /** The SQL form of isDone(). */
+    private function completedForBooking(Builder $plan): void
+    {
+        $plan->where(fn (Builder $q) => $q
+            ->whereColumn('pm_plans.last_completed_at', '>=', 'pm_bookings.starts_at')
+            ->orWhereColumn('pm_plans.last_completed_at', '>', 'pm_bookings.created_at'));
+    }
+
     /** Booked and overlapping [start, end). Touching intervals do not overlap. */
     public function scopeOverlapping(Builder $query, \DateTimeInterface $start, \DateTimeInterface $end): Builder
     {
         return $query->where('starts_at', '<', $end)->where('ends_at', '>', $start);
     }
 
-    /** A booking counts as done once the plan's PM was completed at or after its start. */
+    /** Same rule as scopeDone(), for one loaded booking. */
     public function isDone(): bool
     {
         $completed = $this->plan?->last_completed_at;
 
-        return $this->status === 'booked' && $completed !== null && $completed->gte($this->starts_at);
+        return $this->status === 'booked' && $completed !== null
+            && ($completed->gte($this->starts_at) || $completed->gt($this->created_at));
     }
 
     public function displayStatus(): string

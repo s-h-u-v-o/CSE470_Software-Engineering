@@ -228,6 +228,39 @@ class PmBookingServiceTest extends TestCase
         $this->assertSame('booked', $this->book($this->planA, $this->eng, '2026-12-15 13:00')->status, 'next cycle can be booked');
     }
 
+    public function test_pm_finished_before_its_booked_time_frees_the_plan_and_the_engineer(): void
+    {
+        $b = $this->book($this->planA, $this->eng, '2026-12-15 09:00');
+        Carbon::setTestNow('2026-12-14 12:00');
+        app(PmService::class)->complete($this->planA, now());
+
+        $this->assertSame('done', $b->fresh()->displayStatus());
+        $this->assertSame([$b->id], PmBooking::done()->pluck('id')->all());
+        $this->assertSame('booked', $this->book($this->planB, $this->eng, '2026-12-15 09:00')->status, 'engineer is free again');
+        $this->assertSame('booked', $this->book($this->planA, $this->eng, '2026-12-15 11:00')->status, 'next cycle can be booked');
+        $this->assertRejected(fn () => $this->book($this->planA, $this->eng2, '2026-12-15 13:00'), 'already has an open booking');
+    }
+
+    public function test_recording_an_older_completion_late_does_not_close_a_new_booking(): void
+    {
+        $b = $this->book($this->planA, $this->eng, '2026-12-15 09:00');
+        app(PmService::class)->complete($this->planA, now()->subDays(3));
+
+        $this->assertFalse($b->fresh()->isDone());
+        $this->assertSame(1, PmBooking::open()->count());
+    }
+
+    public function test_maintenance_on_a_retired_machine_cannot_be_booked_or_moved(): void
+    {
+        $b = $this->book($this->planA, $this->eng, '2026-12-15 09:00');
+        $this->planA->asset->update(['lifecycle_state' => 'retired']);
+        $this->planB->asset->update(['lifecycle_state' => 'retired']);
+
+        $this->assertRejected(fn () => $this->book($this->planB, $this->eng, '2026-12-15 11:00'), 'is retired');
+        $this->assertRejected(fn () => $this->bookings->reschedule($b, $this->eng, $this->t('2026-12-15 12:00'), null, 'later'), 'is retired');
+        $this->assertSame('cancelled', $this->bookings->cancel($b, $this->eng, 'Machine retired')->status, 'can still be cancelled');
+    }
+
     // ------------------------------------------------------------------------
 
     private function book(PmPlan $plan, User $engineer, string $start): PmBooking
