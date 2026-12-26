@@ -75,6 +75,12 @@ class EscalationService
         });
     }
 
+    /** The role that received the escalation may acknowledge it, and so may an administrator. */
+    public function canAcknowledge(User $user, TicketEscalation $escalation): bool
+    {
+        return Role::is($user, $escalation->to_role, Role::ADMINISTRATOR);
+    }
+
     /** The authority that received the escalation (or an administrator) takes ownership of it. */
     public function acknowledge(TicketEscalation $escalation, User $actor, ?string $note = null): TicketEscalation
     {
@@ -82,10 +88,9 @@ class EscalationService
             $this->lockTicket($escalation->ticket_id);
             $locked = TicketEscalation::whereKey($escalation->id)->lockForUpdate()->firstOrFail();
 
-            if (!Role::is($actor, $locked->to_role, Role::ADMINISTRATOR)) {
-                throw new TicketWorkflowException(
-                    "Only a {$locked->to_role} or an administrator can acknowledge escalation #{$locked->id}."
-                );
+            if (!$this->canAcknowledge($actor, $locked)) {
+                $roles = implode(' or ', array_unique([$locked->to_role, Role::ADMINISTRATOR]));
+                throw new TicketWorkflowException("Escalation #{$locked->id} can only be acknowledged by the {$roles} role.");
             }
             if ($locked->acknowledged_at !== null) {
                 throw new TicketWorkflowException("Escalation #{$locked->id} was already acknowledged.");
