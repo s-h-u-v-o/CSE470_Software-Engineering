@@ -25,10 +25,14 @@
                             {{ ucfirst($ticket->severity) }}
                         </span>
                     </div>
+                    @if($canClaim)
                     <form action="{{ route('tickets.claim', $ticket) }}" method="POST" class="flex items-center space-x-2">
                         @csrf
                         <button type="submit" class="bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium py-2 px-4 rounded-lg shadow-sm">Claim</button>
                     </form>
+                    @else
+                    <a href="{{ route('tickets.show', $ticket) }}" class="text-teal-600 hover:text-teal-800 text-sm font-medium">View ticket</a>
+                    @endif
                 </div>
             @empty
                 <div class="p-6 text-center text-slate-500">No tickets are waiting to be claimed.</div>
@@ -43,10 +47,12 @@
                 <h3 class="text-lg font-semibold text-slate-800">SLA Escalations</h3>
                 <p class="text-sm text-slate-500 mt-1">A breach goes to {{ implode(' → ', config('escalation.chain')) }}. Unacknowledged escalations move up after {{ config('escalation.step_minutes') }} minutes.</p>
             </div>
+            @if($canSweep)
             <form action="{{ route('escalations.sweep') }}" method="POST">
                 @csrf
                 <button type="submit" class="bg-rose-600 hover:bg-rose-700 text-white text-sm font-medium py-2 px-4 rounded-lg shadow-sm">Check for Breaches</button>
             </form>
+            @endif
         </div>
         <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse">
@@ -74,11 +80,13 @@
                             @if($e->acknowledged_at)
                                 <span class="text-emerald-600">{{ $e->acknowledger?->name }}, {{ $e->acknowledged_at->format('Y-m-d H:i') }}</span>
                                 @if($e->acknowledgement_note) <span class="text-slate-500">: {{ $e->acknowledgement_note }}</span> @endif
-                            @else
+                            @elseif($canAcknowledge($e))
                                 <form action="{{ route('escalations.acknowledge', $e) }}" method="POST" class="flex items-center space-x-2">
                                     @csrf
                                     <button type="submit" class="text-teal-600 hover:text-teal-800 font-medium">Acknowledge</button>
                                 </form>
+                            @else
+                                <span class="text-slate-500">Waiting for {{ str_replace('_', ' ', $e->to_role) }}</span>
                             @endif
                         </td>
                     </tr>

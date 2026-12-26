@@ -209,11 +209,11 @@
                         <tr>
                             <td class="px-6 py-3 whitespace-nowrap">{{ $event->occurred_at->format('Y-m-d H:i') }}</td>
                             <td class="px-6 py-3">
-                                {{ ucfirst(str_replace('_', ' ', $event->event_type)) }}
+                                {{ str_replace('Sla ', 'SLA ', ucfirst(str_replace('_', ' ', $event->event_type))) }}
                                 @if($event->to_severity)<span class="text-slate-500">({{ $event->from_severity && $event->from_severity !== $event->to_severity ? $event->from_severity . ' → ' : '' }}{{ $event->to_severity }})</span>@endif
                             </td>
                             <td class="px-6 py-3">{{ $event->actor?->name }}</td>
-                            <td class="px-6 py-3">{{ $event->reason }}</td>
+                            <td class="px-6 py-3">{{ $event->event_type === 'sla_paused' ? strtr($event->reason, $pauseReasons) : $event->reason }}</td>
                         </tr>
                     @empty
                         <tr><td colspan="4" class="px-6 py-4 text-slate-500">No history was recorded for this ticket.</td></tr>

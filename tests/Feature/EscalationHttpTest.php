@@ -72,6 +72,32 @@ class EscalationHttpTest extends TestCase
         $this->assertSame($supervisor->id, $escalation->fresh()->acknowledged_by);
     }
 
+    public function test_each_role_sees_only_the_buttons_it_can_use(): void
+    {
+        $escalation = TicketEscalation::create(['ticket_id' => $this->ticket->id, 'clock' => 'response', 'level' => 2,
+            'to_role' => Role::ADMINISTRATOR, 'elapsed_minutes' => 91, 'target_minutes' => 30, 'escalated_at' => now()]);
+        $claim = route('tickets.claim', $this->ticket);
+        $sweep = route('escalations.sweep');
+        $acknowledge = route('escalations.acknowledge', $escalation);
+
+        $this->pageAs(Role::ENGINEER)->assertSee($claim)->assertDontSee($sweep)->assertDontSee($acknowledge);
+        $this->pageAs(Role::ADMINISTRATOR)->assertDontSee($claim)->assertSee($sweep)->assertSee($acknowledge);
+        $this->pageAs(Role::SUPERVISOR)->assertDontSee($claim)->assertSee($sweep)->assertDontSee($acknowledge)
+            ->assertSee('Waiting for administrator');
+        $this->post($acknowledge)->assertSessionHas('error',
+            "Escalation #{$escalation->id} can only be acknowledged by the administrator role.");
+
+        $escalation->update(['to_role' => Role::SUPERVISOR]);
+        $this->pageAs(Role::SUPERVISOR)->assertSee($acknowledge);
+        $this->actingAs($this->user(Role::ENGINEER))->post($acknowledge)->assertSessionHas('error',
+            "Escalation #{$escalation->id} can only be acknowledged by the supervisor or administrator role.");
+    }
+
+    private function pageAs(string $role)
+    {
+        return $this->actingAs($this->user($role))->get(route('escalations.index'))->assertOk();
+    }
+
     private function user(string $role): User
     {
         $user = User::factory()->create();

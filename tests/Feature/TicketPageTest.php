@@ -45,7 +45,8 @@ class TicketPageTest extends TestCase
         $this->step($ticket, 'await_vendor', 'Vendor visit booked');
         $this->page($this->supervisor, $ticket)->assertSee('Pause SLA clock');
         $this->post(route('tickets.sla.pause', $ticket), ['reason_code' => 'vendor_visit_pending'])->assertSessionHas('success');
-        $this->page($this->supervisor, $ticket)->assertSee('Resume SLA clock');
+        $this->page($this->supervisor, $ticket)->assertSee('Resume SLA clock')
+            ->assertSee('SLA paused')->assertDontSee('vendor_visit_pending');
         $this->post(route('tickets.sla.resume', $ticket))->assertSessionHas('success');
 
         $this->page($this->engineer, $ticket)->assertSee('Resume work');

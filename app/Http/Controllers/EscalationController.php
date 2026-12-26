@@ -15,11 +15,19 @@ use Illuminate\Http\Request;
 /** F17 claim queue and F19 escalations. Validates input and calls the services. */
 class EscalationController extends Controller
 {
-    public function index()
+    private const SWEEP_ROLES = [Role::SUPERVISOR, Role::ADMINISTRATOR];
+
+    public function index(Request $request, EscalationService $escalations)
     {
+        $user = $this->actor($request);
+
         return view('escalations.index', [
             'claimable' => Ticket::with('asset')->where('state', 'triaged')->whereNull('assigned_to')->orderBy('id')->get(),
             'escalations' => TicketEscalation::with(['ticket.asset', 'acknowledger'])->latest('escalated_at')->latest('id')->get(),
+            // Which buttons to show. The services check again when a button is used.
+            'canClaim' => Role::is($user, Role::ENGINEER),
+            'canSweep' => Role::is($user, ...self::SWEEP_ROLES),
+            'canAcknowledge' => fn (TicketEscalation $escalation) => $escalations->canAcknowledge($user, $escalation),
         ]);
     }
 
@@ -41,7 +49,7 @@ class EscalationController extends Controller
     public function sweep(Request $request, EscalationService $escalations)
     {
         return $this->attempt(function () use ($request, $escalations) {
-            Role::require($this->actor($request), 'run the escalation sweep', Role::SUPERVISOR, Role::ADMINISTRATOR);
+            Role::require($this->actor($request), 'run the escalation sweep', ...self::SWEEP_ROLES);
             $count = count($escalations->sweep());
 
             return back()->with('success', "{$count} escalation(s) recorded.");
