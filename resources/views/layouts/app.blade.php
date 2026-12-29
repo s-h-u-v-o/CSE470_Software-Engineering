@@ -53,7 +53,16 @@
             <header class="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-8 shadow-sm">
                 <h1 class="text-xl font-semibold text-slate-800">@yield('header', 'Dashboard')</h1>
                 @auth
-                    <span class="text-sm text-slate-500">{{ auth()->user()->email }}</span>
+                    <div class="flex items-center gap-4">
+                        <a href="{{ route('notifications.index') }}" class="text-sm font-medium text-teal-800 hover:underline">
+                            Notifications
+                            @php($unreadReminderCount = auth()->user()->reminders()->unread()->count())
+                            @if($unreadReminderCount > 0)
+                                <span class="ml-1 rounded-full bg-rose-600 px-2 py-0.5 text-xs text-white">{{ $unreadReminderCount }}</span>
+                            @endif
+                        </a>
+                        <span class="text-sm text-slate-500">{{ auth()->user()->email }}</span>
+                    </div>
                 @endauth
             </header>
             <main class="p-8">

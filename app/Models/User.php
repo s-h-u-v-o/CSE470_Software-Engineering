@@ -75,4 +75,9 @@ class User extends Authenticatable
     {
         return $this->hasMany(CorrectiveAction::class, 'created_by');
     }
+
+    public function reminders()
+    {
+        return $this->hasMany(InAppReminder::class);
+    }
 }
