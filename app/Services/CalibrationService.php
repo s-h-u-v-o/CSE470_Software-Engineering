@@ -7,9 +7,11 @@ use App\Models\CalibrationRecord;
 use App\Models\User;
 use App\Support\Role;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 class CalibrationService
@@ -21,6 +23,21 @@ class CalibrationService
     public function record(Asset $asset, User $actor, array $data, UploadedFile $certificate): CalibrationRecord
     {
         Role::require($actor, 'record calibration or safety checks', Role::ENGINEER, Role::SUPERVISOR);
+        if (Carbon::parse($data['checked_at'])->isFuture()) {
+            throw ValidationException::withMessages([
+                'checked_at' => 'The check date cannot be in the future.',
+            ]);
+        }
+        if (!isset($data['valid_until']) || trim((string) $data['valid_until']) === '') {
+            throw ValidationException::withMessages([
+                'valid_until' => 'A validity end date is required.',
+            ]);
+        }
+        if (Carbon::parse($data['valid_until'])->lt(Carbon::parse($data['checked_at']))) {
+            throw ValidationException::withMessages([
+                'valid_until' => 'The validity end date cannot be before the check date.',
+            ]);
+        }
 
         $extension = $certificate->guessExtension();
         if (!$extension) {

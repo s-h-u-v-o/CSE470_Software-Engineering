@@ -7,6 +7,7 @@ use App\Models\AssetCategory;
 use App\Models\User;
 use App\Models\WarrantyTerm;
 use App\Services\ReceivingService;
+use App\Support\Role;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -16,7 +17,7 @@ class ReceivingServiceTest extends TestCase
 
     public function test_asset_can_be_received_with_warranty_terms()
     {
-        $user = User::factory()->create();
+        $user = User::factory()->create(['role' => Role::STORE_KEEPER]);
         $category = AssetCategory::create(['name' => 'X-Ray']);
 
         $service = app(ReceivingService::class);
@@ -29,7 +30,7 @@ class ReceivingServiceTest extends TestCase
             'term_type' => 'warranty',
             'start_date' => now()->format('Y-m-d'),
             'end_date' => now()->addYear()->format('Y-m-d'),
-        ], $user->id);
+        ], $user);
 
         // Assert Asset was created in the correct state
         $this->assertEquals('received_crated', $asset->fresh()->lifecycle_state);
@@ -61,7 +62,7 @@ class ReceivingServiceTest extends TestCase
 
     public function test_duplicate_serial_number_is_rejected()
     {
-        $user = User::factory()->create();
+        $user = User::factory()->create(['role' => Role::STORE_KEEPER]);
         $category = AssetCategory::create(['name' => 'X-Ray']);
 
         // Create an existing asset
@@ -86,16 +87,17 @@ class ReceivingServiceTest extends TestCase
             'term_type' => 'amc',
             'start_date' => now()->format('Y-m-d'),
             'end_date' => now()->addYear()->format('Y-m-d'),
-        ], $user->id);
+        ], $user);
     }
 
     public function test_http_receiving_attributes_the_authenticated_user_not_a_posted_user_id(): void
     {
-        $actor = User::factory()->create();
+        $actor = User::factory()->create(['role' => Role::STORE_KEEPER]);
         $forgedActor = User::factory()->create();
         $category = AssetCategory::create(['name' => 'Ultrasound']);
 
-        $this->actingAs($actor)->post(route('receiving.store'), [
+        $this->actingAs($actor)->get(route('receiving.create'))->assertOk();
+        $this->post(route('receiving.store'), [
             'asset_category_id' => $category->id,
             'name' => 'Ultrasound Scanner 01',
             'serial_number' => 'SN-HTTP-RECEIVED-001',
@@ -117,5 +119,55 @@ class ReceivingServiceTest extends TestCase
             'actor_id' => $actor->id,
             'subject_id' => $asset->id,
         ]);
+    }
+
+    public function test_non_storekeepers_cannot_open_or_submit_asset_receiving(): void
+    {
+        $category = AssetCategory::create(['name' => 'Restricted receiving']);
+
+        foreach ([
+            Role::DEPARTMENT_USER,
+            Role::AUDITOR,
+            Role::ENGINEER,
+            Role::SUPERVISOR,
+            Role::ADMINISTRATOR,
+        ] as $role) {
+            $actor = User::factory()->create(['role' => $role]);
+            $this->actingAs($actor)
+                ->get(route('assets.index'))
+                ->assertOk()
+                ->assertDontSee(route('receiving.create'));
+            $this->get(route('receiving.create'))->assertForbidden();
+            $this->post(route('receiving.store'), [
+                'asset_category_id' => $category->id,
+                'name' => 'Unauthorized asset',
+                'serial_number' => "DENIED-{$role}",
+                'received_date' => now()->format('Y-m-d'),
+                'provider_name' => 'Unknown',
+                'term_type' => 'warranty',
+                'start_date' => now()->format('Y-m-d'),
+                'end_date' => now()->addYear()->format('Y-m-d'),
+            ])->assertForbidden();
+        }
+
+        $this->assertSame(0, Asset::query()->count());
+        $this->assertDatabaseCount('audit_entries', 0);
+    }
+
+    public function test_receiving_service_rejects_non_storekeeper_actor(): void
+    {
+        $departmentUser = User::factory()->create(['role' => Role::DEPARTMENT_USER]);
+        $category = AssetCategory::create(['name' => 'Service-restricted receiving']);
+
+        $this->expectException(\Illuminate\Auth\Access\AuthorizationException::class);
+        app(ReceivingService::class)->receiveAsset([
+            'asset_category_id' => $category->id,
+            'name' => 'Unauthorized asset',
+            'serial_number' => 'DENIED-SERVICE-001',
+            'provider_name' => 'Unknown',
+            'term_type' => 'warranty',
+            'start_date' => now()->format('Y-m-d'),
+            'end_date' => now()->addYear()->format('Y-m-d'),
+        ], $departmentUser);
     }
 }

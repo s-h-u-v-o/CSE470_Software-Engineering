@@ -4,12 +4,12 @@ namespace App\Services;
 
 use App\Models\Asset;
 use App\Models\Receiving;
-use App\Models\WarrantyTerm;
 use App\Models\StatusEvent;
 use App\Models\User;
-use App\Services\AuditChainService;
-use Illuminate\Support\Facades\DB;
+use App\Models\WarrantyTerm;
+use App\Support\Role;
 use Exception;
+use Illuminate\Support\Facades\DB;
 
 class ReceivingService
 {
@@ -20,17 +20,18 @@ class ReceivingService
     /**
      * Record the arrival of a new asset.
      */
-    public function receiveAsset(array $data, int $receivedBy): Asset
+    public function receiveAsset(array $data, User $actor): Asset
     {
+        Role::require($actor, 'record asset receiving', Role::STORE_KEEPER);
+        $receivedBy = (int) $actor->getKey();
+
         // 1. Enforce F02 Acceptance Criterion: Duplicate serial rejected
         if (Asset::where('serial_number', $data['serial_number'])->exists()) {
             throw new Exception("Duplicate serial number: {$data['serial_number']} already exists in the system.");
         }
 
         // 2. Use a transaction to ensure all records are saved together
-        return DB::transaction(function () use ($data, $receivedBy) {
-            $actor = User::findOrFail($receivedBy);
-            
+        return DB::transaction(function () use ($data, $receivedBy, $actor) {
             // Create the Asset
             $asset = Asset::create([
                 'asset_category_id' => $data['asset_category_id'],

@@ -22,8 +22,8 @@ class CalibrationController extends Controller
 
         $data = $request->validate([
             'check_type' => ['required', 'in:calibration,safety'],
-            'checked_at' => ['required', 'date'],
-            'valid_until' => ['nullable', 'date', 'after_or_equal:checked_at'],
+            'checked_at' => ['required', 'date', 'before_or_equal:now'],
+            'valid_until' => ['required', 'date', 'after_or_equal:checked_at'],
             'result' => ['required', 'in:pass,fail'],
             'notes' => ['nullable', 'string', 'max:5000'],
             'readings' => ['required', 'array', 'min:1', 'max:50'],

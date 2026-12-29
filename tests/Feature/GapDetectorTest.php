@@ -302,16 +302,19 @@ class GapDetectorTest extends TestCase
         $missing = $this->assetCreatedDaysAgo(1, 'commissioned');
         $failed = $this->assetCreatedDaysAgo(1, 'commissioned');
         $expired = $this->assetCreatedDaysAgo(1, 'commissioned');
+        $undated = $this->assetCreatedDaysAgo(1, 'commissioned');
         $this->calibration($failed, 'safety', 'fail', null, now()->subDay());
         $this->calibration($expired, 'calibration', 'pass', now()->subDay(), now()->subDays(30));
+        $this->calibration($undated, 'calibration', 'pass', null, now()->subDays(30));
 
         $findings = $this->findingsFor('G6');
 
-        $this->assertCount(3, $findings);
+        $this->assertCount(4, $findings);
         $this->assertEqualsCanonicalizing([
             'missing_record',
             'safety:'.$this->latestCalibration($failed)->id,
             'calibration:'.$this->latestCalibration($expired)->id,
+            'calibration:'.$this->latestCalibration($undated)->id,
         ], array_map(fn ($finding) => $finding->detail, $findings));
         $this->assertTrue(collect($findings)->contains(
             fn ($finding) => $finding->records['asset_id'] === $missing->id && $finding->records['calibration_record_ids'] === []
@@ -322,6 +325,11 @@ class GapDetectorTest extends TestCase
         $this->assertTrue(collect($findings)->contains(
             fn ($finding) => $finding->records['asset_id'] === $expired->id
                 && $finding->records['valid_until'] !== null
+        ));
+        $this->assertTrue(collect($findings)->contains(
+            fn ($finding) => $finding->records['asset_id'] === $undated->id
+                && $finding->records['valid_until'] === null
+                && str_contains($finding->message, 'no validity end date')
         ));
     }
 

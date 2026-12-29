@@ -371,6 +371,22 @@ class PmDeferralServiceTest extends TestCase
         $this->assertTrue($this->service->approve($request, $this->supervisor)->isApproved());
     }
 
+    public function test_a_passing_calibration_without_validity_date_blocks_approval(): void
+    {
+        $plan = $this->plan('2026-12-20 10:00:00');
+        $request = $this->request($plan);
+        $this->calibration('pass', '2026-12-01 09:00:00', null);
+
+        try {
+            $this->service->approve($request, $this->supervisor);
+            $this->fail('Expected missing calibration validity to block approval.');
+        } catch (InvalidArgumentException $exception) {
+            $this->assertStringContainsString('no validity end date', $exception->getMessage());
+        }
+
+        $this->assertTrue($request->refresh()->isPending());
+    }
+
     public function test_a_newer_passing_check_supersedes_an_older_failure_for_the_same_check_type(): void
     {
         $plan = $this->plan('2026-12-20 10:00:00');

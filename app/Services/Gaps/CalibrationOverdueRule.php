@@ -7,7 +7,7 @@ use App\Models\CalibrationRecord;
 use Illuminate\Support\Carbon;
 
 /**
- * G6: an asset category requires calibration and its latest check is missing, failed, or expired.
+ * G6: a required check is missing, failed, has no validity date, or is expired.
  */
 class CalibrationOverdueRule implements GapRule
 {
@@ -54,13 +54,16 @@ class CalibrationOverdueRule implements GapRule
             }
 
             foreach ($latestByType as $checkType => $record) {
-                if (!$record->isFailed() && !$record->isExpiredAt($now)) {
+                $missingValidity = $record->valid_until === null;
+                if (!$record->isFailed() && !$missingValidity && !$record->isExpiredAt($now)) {
                     continue;
                 }
 
                 $reason = $record->isFailed()
                     ? "most recent {$checkType} record #{$record->id} failed"
-                    : "{$checkType} record #{$record->id} expired on {$record->valid_until->toDateTimeString()}";
+                    : ($missingValidity
+                        ? "most recent {$checkType} record #{$record->id} has no validity end date"
+                        : "{$checkType} record #{$record->id} expired on {$record->valid_until->toDateTimeString()}");
 
                 $findings[] = new GapFindingData(
                     'G6',

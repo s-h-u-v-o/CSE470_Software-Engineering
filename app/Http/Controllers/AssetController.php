@@ -11,6 +11,8 @@ use App\Services\AuditChainService;
 use App\Services\LifecycleService;
 use App\Services\ReadinessService;
 use App\Services\DowntimeLedger;
+use App\Support\Role;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -28,11 +30,16 @@ class AssetController extends Controller
     public function transition(Request $request, Asset $asset, LifecycleService $service)
     {
         $actor = $this->actor($request);
-        $data = $request->validate(['state' => 'required|string']);
+        $data = $request->validate([
+            'state' => ['required', 'in:installed,commissioned,retired'],
+            'reason' => ['required_if:state,retired', 'nullable', 'string', 'max:2000'],
+        ]);
 
         try {
-            $service->transition($asset, $data['state'], (int) $actor->getKey());
+            $service->transition($asset, $data['state'], (int) $actor->getKey(), $data['reason'] ?? null);
             return back()->with('success', "Asset successfully moved to {$data['state']}!");
+        } catch (AuthorizationException $e) {
+            throw $e;
         } catch (\Exception $e) {
             return back()->with('error', $e->getMessage());
         }
@@ -61,6 +68,7 @@ class AssetController extends Controller
     public function startDowntime(Request $request, Asset $asset, AuditChainService $audit)
     {
         $actor = $this->actor($request);
+        Role::require($actor, 'record asset downtime', Role::ENGINEER, Role::SUPERVISOR);
         $data = $request->validate([
             'cause_type' => 'required|in:planned,unplanned',
             'reason' => 'required|string|max:2000',
@@ -100,6 +108,7 @@ class AssetController extends Controller
     public function endDowntime(Request $request, Asset $asset, StatusEvent $event, AuditChainService $audit)
     {
         $actor = $this->actor($request);
+        Role::require($actor, 'end asset downtime', Role::ENGINEER, Role::SUPERVISOR);
         abort_unless($event->asset_id === $asset->id && $event->downtime_action === 'start', 404);
         if ($asset->statusEvents()->where('cause_key', $event->cause_key)->where('downtime_action', 'end')->exists()) {
             return back()->with('error', 'This downtime interval has already ended.');
@@ -134,6 +143,7 @@ class AssetController extends Controller
     public function createHold(Request $request, Asset $asset, AuditChainService $audit)
     {
         $actor = $this->actor($request);
+        Role::require($actor, 'activate readiness holds', Role::SUPERVISOR);
         $data = $request->validate([
             'type' => 'required|in:quarantine,out_of_service',
             'reason' => 'required|string|max:2000',
@@ -159,6 +169,7 @@ class AssetController extends Controller
     public function releaseHold(Request $request, Asset $asset, AssetHold $hold, AuditChainService $audit)
     {
         $actor = $this->actor($request);
+        Role::require($actor, 'release readiness holds', Role::SUPERVISOR);
         abort_unless($hold->asset_id === $asset->id, 404);
         if ($hold->ended_at === null) {
             DB::transaction(function () use ($asset, $hold, $actor, $audit) {
@@ -179,12 +190,13 @@ class AssetController extends Controller
     // NEW: Add a new checklist item
     public function addChecklistItem(Request $request, Asset $asset, AuditChainService $audit)
     {
+        $actor = $this->actor($request);
+        Role::require($actor, 'manage commissioning checklists', Role::ENGINEER, Role::SUPERVISOR);
         $data = $request->validate([
             'item_name' => 'required|string|max:255',
             'is_mandatory' => 'boolean'
         ]);
 
-        $actor = $this->actor($request);
         DB::transaction(function () use ($asset, $actor, $audit, $data) {
             $item = $asset->commissioningChecklists()->create([
                 'item_name' => $data['item_name'],
@@ -207,6 +219,7 @@ class AssetController extends Controller
     public function toggleChecklistItem(Request $request, Asset $asset, CommissioningChecklist $checklist, AuditChainService $audit)
     {
         $actor = $this->actor($request);
+        Role::require($actor, 'manage commissioning checklists', Role::ENGINEER, Role::SUPERVISOR);
         abort_unless($checklist->asset_id === $asset->id, 404);
 
         DB::transaction(function () use ($asset, $checklist, $actor, $audit) {

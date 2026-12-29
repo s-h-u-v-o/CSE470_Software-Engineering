@@ -7,9 +7,11 @@
 <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
     <div class="px-6 py-5 border-b border-slate-200 bg-slate-50 flex justify-between items-center">
         <h3 class="text-lg font-semibold text-slate-800">All Equipment</h3>
-        <a href="{{ route('receiving.create') }}" class="bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium py-2 px-4 rounded-lg transition-colors shadow-sm">
-            + Receive New Asset
-        </a>
+        @if(auth()->check() && \App\Support\Role::is(auth()->user(), \App\Support\Role::STORE_KEEPER))
+            <a href="{{ route('receiving.create') }}" class="bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium py-2 px-4 rounded-lg transition-colors shadow-sm">
+                + Receive New Asset
+            </a>
+        @endif
     </div>
     <div class="overflow-x-auto">
         <table class="w-full text-left border-collapse">
@@ -60,22 +62,23 @@
                     <td class="px-6 py-4 text-right space-x-2">
                         <a href="{{ route('assets.show', $asset) }}" class="text-sm font-medium text-teal-600 hover:text-teal-800 bg-teal-50 px-3 py-1.5 rounded-md transition-colors">Manage Checklist</a>
                         
-                        @if($asset->lifecycle_state === 'received_crated')
+                        @if($asset->lifecycle_state === 'received_crated' && \App\Support\Role::is(auth()->user(), \App\Support\Role::STORE_KEEPER, \App\Support\Role::ENGINEER, \App\Support\Role::SUPERVISOR))
                             <form action="{{ route('assets.transition', $asset) }}" method="POST" class="inline">
                                 @csrf
                                 <input type="hidden" name="state" value="installed">
                                 <button class="text-sm font-medium text-blue-600 hover:text-blue-800 bg-blue-50 px-3 py-1.5 rounded-md transition-colors">Install</button>
                             </form>
-                        @elseif($asset->lifecycle_state === 'installed')
+                        @elseif($asset->lifecycle_state === 'installed' && \App\Support\Role::is(auth()->user(), \App\Support\Role::ENGINEER, \App\Support\Role::SUPERVISOR))
                             <form action="{{ route('assets.transition', $asset) }}" method="POST" class="inline">
                                 @csrf
                                 <input type="hidden" name="state" value="commissioned">
                                 <button class="text-sm font-medium text-emerald-600 hover:text-emerald-800 bg-emerald-50 px-3 py-1.5 rounded-md transition-colors">Commission</button>
                             </form>
-                        @elseif($asset->lifecycle_state === 'commissioned')
+                        @elseif($asset->lifecycle_state === 'commissioned' && \App\Support\Role::is(auth()->user(), \App\Support\Role::SUPERVISOR))
                             <form action="{{ route('assets.transition', $asset) }}" method="POST" class="inline" onsubmit="return confirm('Are you sure you want to retire this asset?');">
                                 @csrf
                                 <input type="hidden" name="state" value="retired">
+                                <input type="text" name="reason" required maxlength="2000" placeholder="Retirement reason" aria-label="Retirement reason" class="w-40 rounded border px-2 py-1">
                                 <button class="text-sm font-medium text-rose-600 hover:text-rose-800 bg-rose-50 px-3 py-1.5 rounded-md transition-colors">Retire</button>
                             </form>
                         @endif
