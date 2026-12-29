@@ -103,6 +103,8 @@ class PmController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'target' => ['required', 'string', 'regex:/^(asset|category):[0-9]+$/'],
             'interval_days' => ['required', 'integer', 'min:1', 'max:36500'],
+            'duration_minutes' => ['sometimes', 'integer', 'min:1', 'max:1440'],
+            'criticality_weight' => ['sometimes', 'integer', 'min:1', 'max:10'],
             'effective_from' => ['nullable', 'date'],
             'last_completed_at' => ['nullable', 'date'],
             'notes' => ['nullable', 'string', 'max:2000'],

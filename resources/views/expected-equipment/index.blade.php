@@ -5,16 +5,6 @@
 
 @section('content')
 <div class="space-y-8">
-    @if($errors->any())
-        <div class="rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
-            <ul class="list-disc pl-5">
-                @foreach($errors->all() as $error)
-                    <li>{{ $error }}</li>
-                @endforeach
-            </ul>
-        </div>
-    @endif
-
     <p class="text-sm text-slate-600">
         This report compares the configured expected-equipment list against the non-retired asset registry.
         The prototype list is synthetic; verify its contents against the facility's primary equipment list before operational use.

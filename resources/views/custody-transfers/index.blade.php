@@ -5,16 +5,6 @@
 
 @section('content')
 <div class="space-y-8">
-    @if($errors->any())
-        <div class="rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
-            <ul class="list-disc pl-5">
-                @foreach($errors->all() as $error)
-                    <li>{{ $error }}</li>
-                @endforeach
-            </ul>
-        </div>
-    @endif
-
     <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
         <h3 class="text-lg font-semibold text-slate-800">Initiate Custody Transfer</h3>
         <p class="mt-1 text-sm text-slate-600">
