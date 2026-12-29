@@ -191,14 +191,15 @@ class PmScheduler
     }
 
     /**
-     * Engineer availability = roster shifts clipped to valid authorization
-     * periods and to operating windows, merged into free intervals.
+     * Engineer availability = roster shifts intersected with each authorization's
+     * exact [valid_from, valid_to] interval and with that category's own operating
+     * window. Boundary-swept into disjoint windows with exact per-window categories.
      *
      * @return array<int, array{start: Carbon, end: Carbon, category_ids: array<int,int>}>
      */
     private function availableWindows(User $engineer, Collection $authorizations, Carbon $from, Carbon $to): array
     {
-        $intervals = [];
+        $categoryIntervals = [];
 
         foreach ($engineer->shifts as $shift) {
             $shiftStart = Carbon::instance($shift->start_time)->max($from);
@@ -207,51 +208,91 @@ class PmScheduler
                 continue;
             }
 
-            $categoryIds = $authorizations
-                ->filter(fn (OperatorAuthorization $auth) => $auth->valid_from->lt($shiftEnd) && $auth->valid_to->gt($shiftStart))
-                ->pluck('asset_category_id')
-                ->map(fn ($id) => (int) $id)
-                ->unique()
-                ->values()
-                ->all();
+            foreach ($authorizations as $auth) {
+                $authStart = $shiftStart->copy()->max(Carbon::instance($auth->valid_from));
+                $authEnd = $shiftEnd->copy()->min(Carbon::instance($auth->valid_to));
+                if ($authEnd->lte($authStart)) {
+                    continue;
+                }
+
+                $categoryId = (int) $auth->asset_category_id;
+                foreach ($this->clipToCategoryOperatingWindow($authStart, $authEnd, $categoryId) as $window) {
+                    $categoryIntervals[] = $window;
+                }
+            }
+        }
+
+        if ($categoryIntervals === []) {
+            return [];
+        }
+
+        // Sweep all boundary instants so each elementary segment carries the exact
+        // set of categories authorized AND open throughout that segment.
+        $points = [];
+        foreach ($categoryIntervals as $interval) {
+            $points[$interval['start']->getTimestamp()] = $interval['start']->copy();
+            $points[$interval['end']->getTimestamp()] = $interval['end']->copy();
+        }
+        ksort($points);
+        $points = array_values($points);
+
+        $segments = [];
+        for ($i = 0; $i < count($points) - 1; $i++) {
+            $segStart = $points[$i];
+            $segEnd = $points[$i + 1];
+            if ($segEnd->lte($segStart)) {
+                continue;
+            }
+
+            $categoryIds = [];
+            foreach ($categoryIntervals as $interval) {
+                if ($interval['start']->lte($segStart) && $interval['end']->gte($segEnd)) {
+                    foreach ($interval['category_ids'] as $cid) {
+                        $categoryIds[$cid] = $cid;
+                    }
+                }
+            }
 
             if ($categoryIds === []) {
                 continue;
             }
 
-            foreach ($this->clipToOperatingWindows($shiftStart, $shiftEnd, $categoryIds) as $window) {
-                $window['category_ids'] = $categoryIds;
-                $intervals[] = $window;
-            }
+            $ids = array_values($categoryIds);
+            sort($ids);
+            $segments[] = [
+                'start' => $segStart->copy(),
+                'end' => $segEnd->copy(),
+                'category_ids' => $ids,
+            ];
         }
 
-        return $this->mergeWindows($intervals);
+        return $this->mergeWindows($segments);
     }
 
     /** @return array<int, array{start: Carbon, end: Carbon, category_ids: array<int, int>}> */
-    private function clipToOperatingWindows(Carbon $start, Carbon $end, array $categoryIds): array
+    private function clipToCategoryOperatingWindow(Carbon $start, Carbon $end, int $categoryId): array
     {
         $config = config('availability', []);
         $default = $config['default'] ?? ['days' => [1, 2, 3, 4, 5, 6, 7], 'start' => '08:00', 'end' => '18:00'];
+        $categoryName = $this->categoryName($categoryId);
+        $schedule = array_merge($default, $categoryName ? ($config['categories'][$categoryName] ?? []) : []);
+        $allowedDays = array_values(array_map('intval', $schedule['days'] ?? []));
+
         $windows = [];
         $day = $start->copy()->startOfDay();
 
         while ($day->lt($end)) {
-            $matching = collect($categoryIds)->map(function (int $categoryId) use ($config, $default) {
-                $categoryName = $this->categoryName($categoryId);
-                $schedule = array_merge($default, $categoryName ? ($config['categories'][$categoryName] ?? []) : []);
-                $schedule['days'] = array_values(array_map('intval', $schedule['days'] ?? []));
-
-                return $schedule;
-            })->filter(fn (array $schedule) => in_array($day->isoWeekday(), $schedule['days'], true));
-
-            foreach ($matching as $schedule) {
+            if (in_array($day->isoWeekday(), $allowedDays, true)) {
                 $windowStart = $day->copy()->setTimeFromTimeString($schedule['start']);
                 $windowEnd = $day->copy()->setTimeFromTimeString($schedule['end']);
                 $clipStart = $windowStart->max($start);
                 $clipEnd = $windowEnd->min($end);
                 if ($clipEnd->gt($clipStart)) {
-                    $windows[] = ['start' => $clipStart, 'end' => $clipEnd, 'category_ids' => $categoryIds];
+                    $windows[] = [
+                        'start' => $clipStart,
+                        'end' => $clipEnd,
+                        'category_ids' => [$categoryId],
+                    ];
                 }
             }
 
@@ -505,30 +546,71 @@ class PmScheduler
 
     private function earliestFit(array $task, array $engineer, array $windows): ?array
     {
-        foreach ($windows as $index => $window) {
-            if (! in_array($task['category_id'], $window['category_ids'] ?? [], true)) {
-                continue;
-            }
-            $start = $window['start']->copy();
-            $end = $start->copy()->addMinutes($task['duration_minutes']);
-            if ($end->gt($window['end'])) {
+        $count = count($windows);
+
+        for ($i = 0; $i < $count; $i++) {
+            if (! in_array($task['category_id'], $windows[$i]['category_ids'] ?? [], true)) {
                 continue;
             }
 
-            $remaining = $windows;
-            array_splice($remaining, $index, 1);
-            if ($end->lt($window['end'])) {
-                array_splice($remaining, $index, 0, [[
-                    'start' => $end->copy(),
-                    'end' => $window['end']->copy(),
-                    'category_ids' => $window['category_ids'],
-                ]]);
+            // Build the maximal contiguous span where this category is continuously valid.
+            $spanStart = $windows[$i]['start']->copy();
+            $spanEnd = $windows[$i]['end']->copy();
+            $j = $i + 1;
+            while (
+                $j < $count
+                && in_array($task['category_id'], $windows[$j]['category_ids'] ?? [], true)
+                && $windows[$j]['start']->equalTo($spanEnd)
+            ) {
+                $spanEnd = $windows[$j]['end']->copy();
+                $j++;
             }
 
-            return ['start' => $start, 'end' => $end, 'remaining_windows' => array_values($remaining)];
+            $end = $spanStart->copy()->addMinutes($task['duration_minutes']);
+            if ($end->lte($spanEnd)) {
+                return [
+                    'start' => $spanStart,
+                    'end' => $end,
+                    'remaining_windows' => $this->subtractInterval($windows, $spanStart, $end),
+                ];
+            }
+
+            // Skip past the contiguous span we just tested.
+            $i = $j - 1;
         }
 
         return null;
+    }
+
+    /** Remove [cutStart, cutEnd) from a sorted list of disjoint windows. */
+    private function subtractInterval(array $windows, Carbon $cutStart, Carbon $cutEnd): array
+    {
+        $remaining = [];
+
+        foreach ($windows as $window) {
+            if ($window['end']->lte($cutStart) || $window['start']->gte($cutEnd)) {
+                $remaining[] = $window;
+                continue;
+            }
+
+            if ($window['start']->lt($cutStart)) {
+                $remaining[] = [
+                    'start' => $window['start']->copy(),
+                    'end' => $cutStart->copy(),
+                    'category_ids' => $window['category_ids'],
+                ];
+            }
+
+            if ($window['end']->gt($cutEnd)) {
+                $remaining[] = [
+                    'start' => $cutEnd->copy(),
+                    'end' => $window['end']->copy(),
+                    'category_ids' => $window['category_ids'],
+                ];
+            }
+        }
+
+        return array_values($remaining);
     }
 
     /**

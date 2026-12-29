@@ -253,6 +253,30 @@ class AvailabilityReportTest extends TestCase
         $this->assertSame('100.00%', $report['totals']['equipment_availability']);
     }
 
+    public function test_zero_scheduled_time_totals_are_not_applicable_instead_of_zero_percent(): void
+    {
+        $uncommissioned = Asset::create([
+            'asset_category_id' => $this->category->id,
+            'name' => 'Crated Asset',
+            'serial_number' => 'F11-ZERO-001',
+            'lifecycle_state' => 'received_crated',
+        ]);
+
+        $report = app(AvailabilityReport::class)->forAssets(
+            collect([$uncommissioned]),
+            $this->windowFrom(),
+            $this->windowTo(),
+        );
+
+        $this->assertSame(0, $report['totals']['scheduled_minutes']);
+        $this->assertNull($report['totals']['equipment_availability_bp']);
+        $this->assertNull($report['totals']['staffing_availability_bp']);
+        $this->assertNull($report['totals']['service_availability_bp']);
+        $this->assertSame('N/A', $report['totals']['equipment_availability']);
+        $this->assertSame('N/A', $report['totals']['staffing_availability']);
+        $this->assertSame('N/A', $report['totals']['service_availability']);
+    }
+
     private function report(): array
     {
         return app(AvailabilityReport::class)->forAsset(
