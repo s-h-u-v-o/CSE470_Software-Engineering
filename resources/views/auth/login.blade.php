@@ -39,10 +39,15 @@
     </p>
 
     <div class="mt-6 rounded-lg bg-slate-50 p-4 text-xs text-slate-600">
-        <div class="font-semibold text-slate-700">Demo accounts</div>
+        <div class="font-semibold text-slate-700">Demo accounts (password: <code>password</code>)</div>
         <div class="mt-2 space-y-1">
-            <div><strong>Admin:</strong> admin@biomedops.com / password</div>
-            <div><strong>Biomed engineer:</strong> engineer@biomedops.com / password</div>
+            <div><strong>Admin:</strong> admin@biomedops.com</div>
+            <div><strong>Supervisor:</strong> supervisor@biomedops.com</div>
+            <div><strong>Biomed engineer:</strong> engineer@biomedops.com</div>
+            <div><strong>Store keeper:</strong> storekeeper@biomedops.com</div>
+            <div><strong>Auditor:</strong> auditor@biomedops.com</div>
+            <div><strong>Operator (dept user):</strong> operator@biomedops.com</div>
+            <div><strong>Unrostered operator:</strong> unrostered@biomedops.com</div>
         </div>
     </div>
 </div>

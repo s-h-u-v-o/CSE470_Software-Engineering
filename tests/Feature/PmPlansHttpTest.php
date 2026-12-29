@@ -70,6 +70,8 @@ class PmPlansHttpTest extends TestCase
             'name' => 'New PM',
             'target' => 'asset:'.$this->asset->id,
             'interval_days' => 30,
+            'duration_minutes' => 120,
+            'criticality_weight' => 5,
             'effective_from' => '2026-01-01 00:00:00',
             'last_completed_at' => '2026-01-01 00:00:00',
             'notes' => 'Created in a test.',
@@ -81,6 +83,8 @@ class PmPlansHttpTest extends TestCase
         $this->assertDatabaseHas('pm_plans', [
             'name' => 'New PM',
             'asset_id' => $this->asset->id,
+            'duration_minutes' => 120,
+            'criticality_weight' => 5,
             'is_active' => true,
         ]);
         $this->assertDatabaseHas('pm_plan_versions', [

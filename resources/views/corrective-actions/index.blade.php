@@ -75,7 +75,7 @@
                             <h4 class="text-lg font-semibold text-slate-800">Action #{{ $action->id }} — {{ $action->asset->name }}</h4>
                             <p class="text-sm text-slate-500">Owner: {{ $action->owner->name }} · Created by: {{ $action->creator->name }}</p>
                         </div>
-                        <span class="px-3 py-1 rounded-full text-xs font-medium capitalize {{ $action->status === 'open' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800' }}">{{ str_replace('_', ' ', $action->status) }}</span>
+                        <span class="px-3 py-1 rounded-full text-xs font-medium capitalize {{ match ($action->status) { \App\Models\CorrectiveAction::STATUS_OPEN => 'bg-amber-100 text-amber-800', \App\Models\CorrectiveAction::STATUS_IN_PROGRESS => 'bg-sky-100 text-sky-800', default => 'bg-emerald-100 text-emerald-800' } }}">{{ str_replace('_', ' ', $action->status) }}</span>
                     </div>
                     <div class="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
                         <div><span class="font-medium text-slate-700">Problem:</span> {{ $action->problem_statement }}</div>

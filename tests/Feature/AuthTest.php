@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Support\Role;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
@@ -30,7 +31,7 @@ class AuthTest extends TestCase
 
         $this->assertDatabaseHas('users', [
             'email' => 'new.operator@example.com',
-            'role' => 'dept_user',
+            'role' => Role::DEPARTMENT_USER,
         ]);
     }
 
@@ -46,7 +47,7 @@ class AuthTest extends TestCase
 
         $this->assertDatabaseHas('users', [
             'email' => 'sneaky@example.com',
-            'role' => 'dept_user',
+            'role' => Role::DEPARTMENT_USER,
         ]);
     }
 
@@ -71,7 +72,7 @@ class AuthTest extends TestCase
         User::factory()->create([
             'email' => 'engineer@biomedops.com',
             'password' => Hash::make('password'),
-            'role' => 'engineer',
+            'role' => Role::ENGINEER,
         ]);
 
         $this->from(route('login'))

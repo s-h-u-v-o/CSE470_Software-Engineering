@@ -32,6 +32,8 @@ class DatabaseSeeder extends Seeder
         $admin = User::create(['name' => 'Admin User', 'email' => 'admin@biomedops.com', 'password' => Hash::make('password'), 'role' => Role::ADMINISTRATOR]);
         $engineer = User::create(['name' => 'Biomed Engineer', 'email' => 'engineer@biomedops.com', 'password' => Hash::make('password'), 'role' => Role::ENGINEER]);
         $supervisor = User::create(['name' => 'Supervisor', 'email' => 'supervisor@biomedops.com', 'password' => Hash::make('password'), 'role' => Role::SUPERVISOR]);
+        $storeKeeper = User::create(['name' => 'Store Keeper', 'email' => 'storekeeper@biomedops.com', 'password' => Hash::make('password'), 'role' => Role::STORE_KEEPER]);
+        $auditor = User::create(['name' => 'Auditor', 'email' => 'auditor@biomedops.com', 'password' => Hash::make('password'), 'role' => Role::AUDITOR]);
         $operator = User::create(['name' => 'X-Ray Operator', 'email' => 'operator@biomedops.com', 'password' => Hash::make('password'), 'role' => Role::DEPARTMENT_USER]);
         $unrosteredOperator = User::create(['name' => 'Unrostered Op', 'email' => 'unrostered@biomedops.com', 'password' => Hash::make('password'), 'role' => Role::DEPARTMENT_USER]);
 
