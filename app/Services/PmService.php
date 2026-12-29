@@ -7,6 +7,7 @@ use App\Models\AssetCategory;
 use App\Models\PmPlan;
 use App\Models\PmPlanVersion;
 use App\Models\User;
+use App\Support\Role;
 use DateTimeInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -61,6 +62,10 @@ class PmService
         int $criticalityWeight = 1,
         ?User $actor = null,
     ): PmPlan {
+        if ($actor !== null) {
+            Role::require($actor, 'create PM plans', Role::ENGINEER, Role::SUPERVISOR, Role::ADMINISTRATOR);
+        }
+
         $this->assertTarget($asset, $category);
         $this->assertInterval($intervalDays);
         $this->assertPositive($durationMinutes, 'duration');
@@ -131,6 +136,10 @@ class PmService
         ?string $notes = null,
         ?User $actor = null,
     ): PmPlanVersion {
+        if ($actor !== null) {
+            Role::require($actor, 'add PM interval versions', Role::ENGINEER, Role::SUPERVISOR, Role::ADMINISTRATOR);
+        }
+
         $this->assertInterval($intervalDays);
 
         $effective = $effectiveFrom === null ? now() : Carbon::instance($effectiveFrom);
@@ -175,6 +184,10 @@ class PmService
      */
     public function complete(PmPlan $plan, ?DateTimeInterface $completedAt = null, ?User $actor = null): PmPlan
     {
+        if ($actor !== null) {
+            Role::require($actor, 'complete PM plans', Role::ENGINEER, Role::SUPERVISOR, Role::ADMINISTRATOR);
+        }
+
         $completed = $completedAt === null ? now() : Carbon::instance($completedAt);
 
         return DB::transaction(function () use ($plan, $completed, $actor) {

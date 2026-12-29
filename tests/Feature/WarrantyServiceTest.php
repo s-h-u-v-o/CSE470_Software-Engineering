@@ -90,4 +90,53 @@ class WarrantyServiceTest extends TestCase
 
         $this->assertCount(0, $gaps);
     }
+
+    public function test_warranty_tracker_page_shows_expiring_uncommissioned_and_allows_creation()
+    {
+        $admin = \App\Models\User::factory()->create(['role' => \App\Support\Role::ADMINISTRATOR]);
+        $deptUser = \App\Models\User::factory()->create(['role' => \App\Support\Role::DEPARTMENT_USER]);
+        $asset = $this->createAsset('received_crated', 'SN-WAR-HTTP-1');
+
+        WarrantyTerm::create([
+            'asset_id' => $asset->id,
+            'provider_name' => 'Philips',
+            'term_type' => 'warranty',
+            'start_date' => now()->subMonth()->toDateString(),
+            'end_date' => now()->addDays(10)->toDateString(),
+        ]);
+
+        $this->actingAs($deptUser)
+            ->get(route('warranties.index', ['days' => 15]))
+            ->assertOk()
+            ->assertSee('Warranty & AMC Tracker')
+            ->assertSee('Philips')
+            ->assertSee('Active coverage on uncommissioned assets');
+
+        $this->actingAs($deptUser)
+            ->post(route('warranties.store'), [
+                'asset_id' => $asset->id,
+                'provider_name' => 'Unauthorized',
+                'term_type' => 'amc',
+                'start_date' => now()->toDateString(),
+                'end_date' => now()->addYear()->toDateString(),
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($admin)
+            ->post(route('warranties.store'), [
+                'asset_id' => $asset->id,
+                'provider_name' => 'Siemens',
+                'term_type' => 'amc',
+                'start_date' => now()->toDateString(),
+                'end_date' => now()->addYear()->toDateString(),
+            ])
+            ->assertRedirect(route('warranties.index'))
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseHas('warranty_terms', [
+            'asset_id' => $asset->id,
+            'provider_name' => 'Siemens',
+            'term_type' => 'amc',
+        ]);
+    }
 }

@@ -62,6 +62,11 @@
     ];
 
     $nowInput = now()->format('Y-m-d\TH:i');
+    $canManagePlans = in_array(auth()->user()?->role, [
+        \App\Support\Role::ENGINEER,
+        \App\Support\Role::SUPERVISOR,
+        \App\Support\Role::ADMINISTRATOR,
+    ], true);
 @endphp
 
 <div class="space-y-6">
@@ -261,6 +266,7 @@
             </p>
         </div>
 
+        @if($canManagePlans)
         <form method="POST" action="{{ route('pm.plans.store') }}" class="grid grid-cols-1 gap-4 lg:grid-cols-6">
             @csrf
 
@@ -336,6 +342,11 @@
                 </button>
             </div>
         </form>
+        @else
+            <p class="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
+                Sign in as a biomedical engineer, supervisor, or administrator to create PM plans.
+            </p>
+        @endif
     </div>
 
     <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -485,6 +496,7 @@
                 </summary>
 
                 <div class="grid grid-cols-1 gap-6 border-t border-slate-200 px-6 py-5 lg:grid-cols-2">
+                    @if($canManagePlans)
                     <form method="POST" action="{{ route('pm.plans.complete', $plan) }}" class="space-y-3">
                         @csrf
                         <p class="text-sm font-semibold text-slate-800">Record a completed PM</p>
@@ -525,6 +537,11 @@
                             Add version
                         </button>
                     </form>
+                    @else
+                        <p class="lg:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
+                            Sign in as a biomedical engineer, supervisor, or administrator to record completions or add interval versions.
+                        </p>
+                    @endif
                 </div>
 
                 <div class="border-t border-slate-200 px-6 py-5">

@@ -105,5 +105,7 @@ class AvailabilityReportHttpTest extends TestCase
 
         $response->assertOk();
         $response->assertSee('No assets found');
+        $response->assertSee('N/A');
+        $response->assertDontSee('0.00%');
     }
 }

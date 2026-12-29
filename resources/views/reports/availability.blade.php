@@ -12,7 +12,11 @@
         return $hours > 0 ? "{$hours} h {$remaining} min" : "{$remaining} min";
     };
 
-    $availabilityClass = function (int $basisPoints): string {
+    $availabilityClass = function (?int $basisPoints): string {
+        if ($basisPoints === null) {
+            return 'text-slate-400';
+        }
+
         if ($basisPoints >= 9900) {
             return 'text-emerald-700';
         }

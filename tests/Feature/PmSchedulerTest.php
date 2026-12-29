@@ -200,6 +200,75 @@ class PmSchedulerTest extends TestCase
         $this->assertSame(0, $row['tardiness_minutes']);
     }
 
+    public function test_scheduler_clips_windows_to_exact_authorization_validity(): void
+    {
+        // Shift is 08:00-12:00, but X-Ray authorization ends at 08:45.
+        // A 60-minute task must NOT be scheduled across the expired boundary.
+        OperatorAuthorization::create([
+            'user_id' => $this->engineerA->id,
+            'asset_category_id' => $this->xray->id,
+            'valid_from' => Carbon::parse('2026-12-15 08:00:00'),
+            'valid_to' => Carbon::parse('2026-12-15 08:45:00'),
+        ]);
+        $this->shift($this->engineerA, '2026-12-15 08:00:00', '2026-12-15 12:00:00');
+        $this->makePlan($this->xrayAsset, null, 'X-Ray PM', 30, '2026-12-15 10:00:00', 60, 5);
+
+        $result = $this->scheduler->build();
+
+        $this->assertSame('unscheduled', $result['greedy'][0]['status']);
+    }
+
+    public function test_scheduler_enforces_per_category_operating_windows(): void
+    {
+        config([
+            'availability.categories' => [
+                'X-Ray' => ['days' => [1, 2, 3, 4, 5, 6, 7], 'start' => '08:00', 'end' => '18:00'],
+                'ECG' => ['days' => [1, 2, 3, 4, 5, 6, 7], 'start' => '10:00', 'end' => '12:00'],
+            ],
+        ]);
+        $this->authorizeEngineer($this->engineerA, $this->xray);
+        $this->authorizeEngineer($this->engineerA, $this->ecg);
+        $this->shift($this->engineerA, '2026-12-15 08:00:00', '2026-12-15 12:00:00');
+
+        // ECG task must start no earlier than 10:00 even though X-Ray opens at 08:00.
+        $this->makePlan($this->ecgAsset, null, 'ECG PM', 30, '2026-12-15 11:00:00', 60, 10);
+        // X-Ray task takes 120 minutes and can span across 08:00-10:00 cleanly.
+        $this->makePlan($this->xrayAsset, null, 'X-Ray PM', 30, '2026-12-15 10:00:00', 120, 5);
+
+        $result = $this->scheduler->build();
+        $greedy = collect($result['greedy']);
+        $ecg = $greedy->firstWhere('plan_name', 'ECG PM');
+        $xray = $greedy->firstWhere('plan_name', 'X-Ray PM');
+
+        $this->assertSame('scheduled', $ecg['status']);
+        $this->assertSame('2026-12-15 10:00:00', $ecg['start_at']->format('Y-m-d H:i:s'));
+        $this->assertSame('scheduled', $xray['status']);
+        $this->assertSame('2026-12-15 08:00:00', $xray['start_at']->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-12-15 10:00:00', $xray['end_at']->format('Y-m-d H:i:s'));
+    }
+
+    public function test_scheduler_allows_task_spanning_adjacent_valid_windows(): void
+    {
+        // X-Ray authorized 08:00-12:00; ECG authorized only 09:00-11:00.
+        // Windows split at 09:00 and 11:00, yet a 120-minute X-Ray task fits 08:00-10:00.
+        $this->authorizeEngineer($this->engineerA, $this->xray);
+        OperatorAuthorization::create([
+            'user_id' => $this->engineerA->id,
+            'asset_category_id' => $this->ecg->id,
+            'valid_from' => Carbon::parse('2026-12-15 09:00:00'),
+            'valid_to' => Carbon::parse('2026-12-15 11:00:00'),
+        ]);
+        $this->shift($this->engineerA, '2026-12-15 08:00:00', '2026-12-15 12:00:00');
+        $this->makePlan($this->xrayAsset, null, 'Spanning X-Ray PM', 30, '2026-12-15 12:00:00', 120, 5);
+
+        $result = $this->scheduler->build();
+        $row = $result['greedy'][0];
+
+        $this->assertSame('scheduled', $row['status']);
+        $this->assertSame('2026-12-15 08:00:00', $row['start_at']->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-12-15 10:00:00', $row['end_at']->format('Y-m-d H:i:s'));
+    }
+
     private function makePlan($asset, $category, string $name, int $intervalDays, string $dueAt, int $durationMinutes, int $weight): PmPlan
     {
         $lastCompleted = Carbon::parse($dueAt)->subDays($intervalDays);

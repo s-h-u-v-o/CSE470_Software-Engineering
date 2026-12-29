@@ -21,6 +21,7 @@ use App\Http\Controllers\ReportController;
 use App\Http\Controllers\ReminderController;
 use App\Http\Controllers\TicketController;
 use App\Http\Controllers\VendorController;
+use App\Http\Controllers\WarrantyController;
 
 // =========================================================================
 // Guest Authentication Routes (Sign in / Sign up)
@@ -69,8 +70,16 @@ Route::middleware('auth')->group(function () {
     Route::get('/receiving/create', [ReceivingController::class, 'create'])->name('receiving.create');
     Route::post('/receiving', [ReceivingController::class, 'store'])->name('receiving.store');
 
+    // --- Warranty / AMC Tracker (F04) ---
+    Route::get('/warranties', [WarrantyController::class, 'index'])->name('warranties.index');
+    Route::post('/warranties', [WarrantyController::class, 'store'])->name('warranties.store');
+
     // --- Operator / Staffing Routes (F05, F09) ---
     Route::get('/operators', [OperatorController::class, 'index'])->name('operators.index');
+    Route::post('/operators/authorizations', [OperatorController::class, 'storeAuthorization'])->name('operators.authorizations.store');
+    Route::delete('/operators/authorizations/{authorization}', [OperatorController::class, 'destroyAuthorization'])->name('operators.authorizations.destroy');
+    Route::post('/operators/shifts', [OperatorController::class, 'storeShift'])->name('operators.shifts.store');
+    Route::delete('/operators/shifts/{shift}', [OperatorController::class, 'destroyShift'])->name('operators.shifts.destroy');
     Route::get('/readiness', [ReadinessController::class, 'index'])->name('readiness.dashboard');
 
     // --- Availability Report (F11) ---

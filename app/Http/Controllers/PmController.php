@@ -21,6 +21,12 @@ use Illuminate\View\View;
  */
 class PmController extends Controller
 {
+    private const MANAGE_ROLES = [
+        Role::ENGINEER,
+        Role::SUPERVISOR,
+        Role::ADMINISTRATOR,
+    ];
+
     /**
      * List every plan with its latest interval version and stored due date.
      */
@@ -98,6 +104,7 @@ class PmController extends Controller
     {
         $actor = $request->user();
         abort_unless($actor instanceof User, 403);
+        Role::require($actor, 'create PM plans', ...self::MANAGE_ROLES);
 
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
@@ -159,6 +166,7 @@ class PmController extends Controller
     {
         $actor = $request->user();
         abort_unless($actor instanceof User, 403);
+        Role::require($actor, 'add PM interval versions', ...self::MANAGE_ROLES);
 
         $data = $request->validate([
             'interval_days' => ['required', 'integer', 'min:1', 'max:36500'],
@@ -192,6 +200,7 @@ class PmController extends Controller
     {
         $actor = $request->user();
         abort_unless($actor instanceof User, 403);
+        Role::require($actor, 'complete PM plans', ...self::MANAGE_ROLES);
 
         $data = $request->validate([
             'completed_at' => ['nullable', 'date'],

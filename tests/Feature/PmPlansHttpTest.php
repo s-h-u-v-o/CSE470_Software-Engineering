@@ -7,6 +7,7 @@ use App\Models\AssetCategory;
 use App\Models\PmPlan;
 use App\Models\User;
 use App\Services\PmService;
+use App\Support\Role;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Tests\TestCase;
@@ -28,7 +29,7 @@ class PmPlansHttpTest extends TestCase
 
         Carbon::setTestNow(Carbon::parse('2026-12-12 10:00:00'));
 
-        $this->actingAs(User::factory()->create());
+        $this->actingAs(User::factory()->create(['role' => Role::ENGINEER]));
 
         $this->category = AssetCategory::create(['name' => 'X-Ray']);
         $this->asset = Asset::create([
@@ -166,6 +167,37 @@ class PmPlansHttpTest extends TestCase
         $this->get(route('pm.plans'))
             ->assertOk()
             ->assertSee('No PM plans yet');
+    }
+
+    public function test_unauthorized_roles_cannot_create_version_or_complete_pm_plans(): void
+    {
+        $plan = $this->createPlan(30, Carbon::parse('2026-01-01 00:00:00'));
+
+        foreach ([Role::DEPARTMENT_USER, Role::STORE_KEEPER, Role::AUDITOR] as $role) {
+            $user = User::factory()->create(['role' => $role]);
+
+            $this->actingAs($user)
+                ->post(route('pm.plans.store'), [
+                    'name' => 'Unauthorized PM',
+                    'target' => 'asset:'.$this->asset->id,
+                    'interval_days' => 30,
+                ])
+                ->assertForbidden();
+
+            $this->actingAs($user)
+                ->post(route('pm.plans.versions.store', $plan), [
+                    'interval_days' => 60,
+                ])
+                ->assertForbidden();
+
+            $this->actingAs($user)
+                ->post(route('pm.plans.complete', $plan), [])
+                ->assertForbidden();
+        }
+
+        $this->assertDatabaseCount('pm_plans', 1);
+        $this->assertSame(1, $plan->versions()->count());
+        $this->assertSame('2026-01-01 00:00:00', $plan->fresh()->last_completed_at->toDateTimeString());
     }
 
     private function createPlan(int $interval = 30, ?Carbon $lastCompleted = null): PmPlan

@@ -472,6 +472,25 @@ class AvailabilityReport
         $staffingUnavailable = (int) $rows->sum('staffing_unavailable_minutes');
         $serviceUnavailable = (int) $rows->sum('service_unavailable_minutes');
 
+        if ($scheduled <= 0) {
+            return [
+                'assets' => $rows->count(),
+                'operational_assets' => $rows->where('operational', true)->count(),
+                'scheduled_minutes' => 0,
+                'planned_minutes' => $planned,
+                'unplanned_minutes' => $unplanned,
+                'unavailable_minutes' => $unavailable,
+                'staffing_unavailable_minutes' => $staffingUnavailable,
+                'service_unavailable_minutes' => $serviceUnavailable,
+                'equipment_availability_bp' => null,
+                'staffing_availability_bp' => null,
+                'service_availability_bp' => null,
+                'equipment_availability' => 'N/A',
+                'staffing_availability' => 'N/A',
+                'service_availability' => 'N/A',
+            ];
+        }
+
         $equipmentBp = $this->basisPoints(max(0, $scheduled - $unavailable), $scheduled);
         $staffingBp = $this->basisPoints(max(0, $scheduled - $staffingUnavailable), $scheduled);
         $serviceBp = $this->basisPoints(max(0, $scheduled - $serviceUnavailable), $scheduled);

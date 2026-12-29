@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Asset;
 use App\Models\AssetCategory;
 use App\Models\AssetHold;
+use App\Models\CalibrationRecord;
 use App\Models\OperatorAuthorization;
 use App\Models\RosterShift;
 use App\Models\Ticket;
@@ -145,6 +146,77 @@ class ServiceAvailabilityTest extends TestCase
         $hold->update(['ended_at' => now()]);
 
         $this->assertTrue($this->service->availabilityFor($this->asset->fresh())['service_available']);
+    }
+
+    public function test_required_calibration_checks_block_technical_readiness_when_missing_expired_or_failed(): void
+    {
+        $category = AssetCategory::create(['name' => 'CT Scanner', 'requires_calibration' => true]);
+        $asset = Asset::create([
+            'asset_category_id' => $category->id,
+            'name' => 'CT 01',
+            'serial_number' => 'SN-CT-CAL-01',
+            'lifecycle_state' => 'commissioned',
+        ]);
+
+        // Missing record blocks readiness
+        $missing = app(\App\Services\ReadinessService::class)->for($asset->fresh());
+        $this->assertFalse($missing['technically_ready']);
+        $this->assertSame('not_ready', $missing['state']);
+        $this->assertStringContainsString('missing', $missing['blocker']);
+
+        // Expired record blocks readiness
+        CalibrationRecord::create([
+            'asset_id' => $asset->id,
+            'check_type' => 'calibration',
+            'checked_at' => now()->subYear(),
+            'valid_until' => now()->subDay(),
+            'result' => 'pass',
+        ]);
+        $expired = app(\App\Services\ReadinessService::class)->for($asset->fresh());
+        $this->assertFalse($expired['technically_ready']);
+        $this->assertStringContainsString('expired', $expired['blocker']);
+
+        // Failed record blocks readiness
+        CalibrationRecord::create([
+            'asset_id' => $asset->id,
+            'check_type' => 'calibration',
+            'checked_at' => now()->subHour(),
+            'valid_until' => now()->addYear(),
+            'result' => 'fail',
+        ]);
+        $failed = app(\App\Services\ReadinessService::class)->for($asset->fresh());
+        $this->assertFalse($failed['technically_ready']);
+        $this->assertStringContainsString('failed', $failed['blocker']);
+
+        // Passing, valid record restores technical readiness
+        CalibrationRecord::create([
+            'asset_id' => $asset->id,
+            'check_type' => 'calibration',
+            'checked_at' => now(),
+            'valid_until' => now()->addYear(),
+            'result' => 'pass',
+        ]);
+        $ready = app(\App\Services\ReadinessService::class)->for($asset->fresh());
+        $this->assertTrue($ready['technically_ready']);
+        $this->assertNull($ready['calibration_blocker']);
+    }
+
+    public function test_failed_safety_record_blocks_even_when_category_does_not_require_calibration(): void
+    {
+        $this->staffAsset();
+        CalibrationRecord::create([
+            'asset_id' => $this->asset->id,
+            'check_type' => 'safety',
+            'checked_at' => now()->subHour(),
+            'valid_until' => now()->addYear(),
+            'result' => 'fail',
+        ]);
+
+        $result = $this->service->availabilityFor($this->asset->fresh());
+
+        $this->assertFalse($result['technical']['technically_ready']);
+        $this->assertFalse($result['service_available']);
+        $this->assertStringContainsString('Safety check failed', $result['blocker']);
     }
 
     private function asset(string $name, string $serial, string $lifecycle): Asset
