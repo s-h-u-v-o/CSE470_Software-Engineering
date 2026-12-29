@@ -13,7 +13,7 @@ class GenerateRemindersCommand extends Command
 
     public function handle(ReminderService $reminders): int
     {
-        $created = $reminders->sweep();
+        $created = $reminders->sweepAll();
         $this->info("{$created} reminder(s) created.");
 
         return self::SUCCESS;

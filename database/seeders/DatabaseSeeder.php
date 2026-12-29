@@ -19,6 +19,7 @@ use App\Services\EscalationService;
 use App\Services\GapDetector;
 use App\Services\PmDeferralService;
 use App\Services\PmService;
+use App\Services\ReminderService;
 use App\Support\Role;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
@@ -319,5 +320,8 @@ class DatabaseSeeder extends Seeder
             'asset_id' => $asset1->id, 'provider_name' => 'Siemens', 'term_type' => 'amc',
             'start_date' => now()->subYear(), 'end_date' => now()->addDays(15), // Expiring in 15 days
         ]);
+
+        // 9. Generate deduplicated in-app notifications for all demo roles (F27).
+        app(ReminderService::class)->sweepAll();
     }
 }
