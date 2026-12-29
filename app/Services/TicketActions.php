@@ -38,10 +38,22 @@ class TicketActions
             'triaged' => $isSupervisor ? ['assign'] : ($isEngineer ? ['claim'] : []),
             'assigned' => $worksOnIt ? ['repaired', 'await_parts', 'await_vendor'] : [],
             'awaiting_parts', 'awaiting_vendor' => $worksOnIt ? ['resume_work'] : [],
-            'repaired' => $isSupervisor ? ['verify_pass', 'verify_fail'] : [],
+            'repaired' => $isSupervisor ? $this->verificationActions($user, $ticket) : [],
             'verified' => $isSupervisor ? ['close'] : [],
             default => [],
         };
+    }
+
+    private function verificationActions(User $supervisor, Ticket $ticket): array
+    {
+        $closeouts = $ticket->relationLoaded('repairCloseouts')
+            ? $ticket->repairCloseouts
+            : $ticket->repairCloseouts()->get();
+        $repairerId = $closeouts->last()?->repairer_id;
+
+        return $repairerId !== null && (int) $repairerId !== (int) $supervisor->id
+            ? ['verify_pass', 'verify_fail']
+            : [];
     }
 
     /** Things only a supervisor may do besides the next step: the SLA pause and a severity change. */

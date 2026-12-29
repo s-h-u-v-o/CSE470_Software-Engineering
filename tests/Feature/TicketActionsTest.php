@@ -6,6 +6,7 @@ use App\Models\Asset;
 use App\Models\AssetCategory;
 use App\Models\SlaPause;
 use App\Models\Ticket;
+use App\Models\TicketRepairCloseout;
 use App\Models\User;
 use App\Services\SlaEngine;
 use App\Services\TicketActions;
@@ -57,6 +58,27 @@ class TicketActionsTest extends TestCase
         }
     }
 
+    public function test_supervisor_who_submitted_closeout_is_not_offered_verification(): void
+    {
+        $engineer = $this->user(Role::ENGINEER);
+        $supervisor = $this->user(Role::SUPERVISOR);
+        $ticket = $this->ticketIn('repaired', 'critical', $engineer, false, $supervisor);
+        $ticket->repairCloseouts()->create([
+            'repairer_id' => $supervisor->id,
+            'checklist' => array_fill_keys(array_keys(TicketRepairCloseout::REQUIRED_CHECKS), true),
+            'submitted_at' => now(),
+        ]);
+
+        $actions = app(TicketActions::class)->availableTo(
+            $supervisor,
+            $ticket,
+            app(SlaEngine::class)->evaluate($ticket)
+        );
+
+        $this->assertNotContains('verify_pass', $actions);
+        $this->assertNotContains('verify_fail', $actions);
+    }
+
     /** Try the action for real, then undo it. */
     private function isAccepted(string $action, Ticket $ticket, User $user, User $assignee): bool
     {
@@ -70,7 +92,11 @@ class TicketActionsTest extends TestCase
                 'triage' => $tickets->triage($ticket, $user, 'major'),
                 'claim' => $tickets->claim($ticket, $user),
                 'assign' => $tickets->assign($ticket, $user, $assignee),
-                'repaired' => $tickets->markRepaired($ticket, $user),
+                'repaired' => $tickets->markRepaired(
+                    $ticket,
+                    $user,
+                    array_fill_keys(array_keys(TicketRepairCloseout::REQUIRED_CHECKS), true)
+                ),
                 'await_parts' => $tickets->awaitParts($ticket, $user, 'reason'),
                 'await_vendor' => $tickets->awaitVendor($ticket, $user, 'reason'),
                 'resume_work' => $tickets->resumeWork($ticket, $user),
@@ -100,6 +126,13 @@ class TicketActionsTest extends TestCase
             'assigned_to' => in_array($state, ['reported', 'triaged'], true) ? null : $engineer->id,
             'description' => 'Fault', 'occurred_at' => now(), 'recorded_at' => now(),
         ]);
+        if ($state === 'repaired') {
+            $ticket->repairCloseouts()->create([
+                'repairer_id' => $engineer->id,
+                'checklist' => array_fill_keys(array_keys(TicketRepairCloseout::REQUIRED_CHECKS), true),
+                'submitted_at' => now(),
+            ]);
+        }
         if ($paused) {
             SlaPause::create(['ticket_id' => $ticket->id, 'reason_code' => 'parts_on_order', 'ticket_state' => $state,
                 'paused_at' => now(), 'paused_by' => $supervisor->id, 'paused_by_role' => Role::SUPERVISOR]);

@@ -32,7 +32,7 @@ BioMedOps strictly follows Laravel’s MVC architecture with a dedicated **Servi
 - **Assets & Lifecycle (F01–F04):** Guarded state transitions (`received_crated → installed → commissioned → retired`), commissioning checklist gate, receiving + warranty/AMC tracking.
 - **Staffing & Readiness (F05, F08–F11):** Operator competency registry, shift rosters, derived technical readiness, staffing readiness, event-derived downtime ledger, availability reporting.
 - **Preventive Maintenance (F12–F15):** Versioned interval plans, due-date engine, deferral approvals (blocked by failed/expired calibration), weighted-tardiness PM scheduler (naive vs greedy vs brute-force), concurrency-safe slot booking.
-- **Tickets, SLA & Operations (F16–F22):** Guarded 8-state ticket workflow, severity blocking rules, 30+ hand-calculated SLA cases with audited pauses, transactional ticket claim (20-process concurrency test), escalation chain, spare-parts requisitions, vendor service logs/scorecard.
+- **Tickets, SLA & Operations (F16–F22):** Guarded 8-state ticket workflow, required append-only repair closeout checklist with independent supervisor verification, severity blocking rules, 30+ hand-calculated SLA cases with audited pauses, transactional ticket claim (20-process concurrency test), escalation chain, spare-parts requisitions, vendor service logs/scorecard.
 - **Integrity & Extras (F06–F07, F23–F26):** Expected-equipment gap report, two-person custody handover, recurring-failure corrective actions (G9), staged gap detector (G1–G10), hash-chained tamper-evident audit trail.
 
 ---

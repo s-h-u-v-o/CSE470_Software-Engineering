@@ -7,7 +7,6 @@
     // $actions comes from the TicketActions service. The page only gives each action a label.
     $can = fn (string $action) => in_array($action, $actions, true);
     $steps = array_filter([
-        'repaired' => 'Mark repaired',
         'await_parts' => 'Wait for parts',
         'await_vendor' => 'Wait for vendor',
         'resume_work' => 'Resume work',
@@ -144,6 +143,27 @@
             </form>
         @endif
 
+        @if($can('repaired'))
+            <form action="{{ route('tickets.transition', $ticket) }}" method="POST" class="space-y-3 border-t border-slate-200 pt-4">
+                @csrf
+                <input type="hidden" name="action" value="repaired">
+                <fieldset class="space-y-2">
+                    <legend class="text-sm font-semibold text-slate-700">Repair closeout checklist</legend>
+                    <p class="text-sm text-slate-500">Confirm each applicable item before submitting the repair for independent supervisor verification.</p>
+                    @foreach($closeoutChecks as $key => $label)
+                        <label class="flex items-start gap-2 text-sm text-slate-700">
+                            <input type="checkbox" name="checklist[{{ $key }}]" value="1" required @checked(old("checklist.{$key}"))>
+                            <span>{{ $label }}</span>
+                        </label>
+                    @endforeach
+                </fieldset>
+                <label class="block text-sm text-slate-600">Repair notes (optional)<br>
+                    <input name="reason" value="{{ old('reason') }}" class="{{ $field }} w-full">
+                </label>
+                <button class="{{ $primary }}">Mark repaired</button>
+            </form>
+        @endif
+
         @if($can('pause_sla') || $can('resume_sla'))
             <form action="{{ route($sla['paused'] ? 'tickets.sla.resume' : 'tickets.sla.pause', $ticket) }}" method="POST" class="flex flex-wrap items-end gap-3 border-t border-slate-200 pt-4">
                 @csrf
@@ -182,6 +202,30 @@
             <p class="text-sm text-slate-600">Nothing for you to do now: {{ $nextStep }}.</p>
         @endif
     </div>
+
+    @if($ticket->repairCloseouts->isNotEmpty())
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+            <h3 class="text-lg font-semibold text-slate-800 mb-3">Repair closeout history</h3>
+            <div class="space-y-4">
+                @foreach($ticket->repairCloseouts as $closeout)
+                    <section class="border-b border-slate-100 pb-4 last:border-0 last:pb-0">
+                        <p class="text-sm text-slate-600">
+                            Submitted by {{ $closeout->repairer?->name ?? 'Unknown user' }}
+                            on {{ $closeout->submitted_at->format('Y-m-d H:i') }} UTC
+                        </p>
+                        <ul class="mt-2 space-y-1 text-sm text-slate-700">
+                            @foreach($closeoutChecks as $key => $label)
+                                <li>{{ $label }}: {{ ($closeout->checklist[$key] ?? false) ? 'Passed' : 'Not passed' }}</li>
+                            @endforeach
+                        </ul>
+                        @if($closeout->notes)
+                            <p class="mt-2 text-sm text-slate-600">Notes: {{ $closeout->notes }}</p>
+                        @endif
+                    </section>
+                @endforeach
+            </div>
+        </div>
+    @endif
 
     @if($ticket->slaPauses->isNotEmpty())
         <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6">

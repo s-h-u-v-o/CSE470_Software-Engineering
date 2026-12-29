@@ -8,6 +8,7 @@ use App\Models\AssetCategory;
 use App\Models\AuditEntry;
 use App\Models\Ticket;
 use App\Models\TicketEvent;
+use App\Models\TicketRepairCloseout;
 use App\Models\User;
 use App\Services\ReadinessService;
 use App\Services\AuditChainService;
@@ -31,6 +32,7 @@ class TicketServiceTest extends TestCase
     private User $engineer;
     private User $otherEngineer;
     private User $supervisor;
+    private User $otherSupervisor;
 
     protected function setUp(): void
     {
@@ -42,6 +44,7 @@ class TicketServiceTest extends TestCase
         $this->engineer = $this->user(Role::ENGINEER);
         $this->otherEngineer = $this->user(Role::ENGINEER);
         $this->supervisor = $this->user(Role::SUPERVISOR);
+        $this->otherSupervisor = $this->user(Role::SUPERVISOR);
 
         $category = AssetCategory::create(['name' => 'Ultrasound']);
         $this->asset = Asset::create([
@@ -70,7 +73,7 @@ class TicketServiceTest extends TestCase
         $this->tickets->assign($t, $this->engineer, $this->engineer);
         $this->tickets->awaitParts($t, $this->engineer, 'Replacement probe ordered');
         $this->tickets->resumeWork($t, $this->engineer, 'Probe received');
-        $this->tickets->markRepaired($t, $this->engineer);
+        $this->tickets->markRepaired($t, $this->engineer, $this->closeoutChecklist());
         $this->tickets->verify($t, $this->supervisor, true, 'Image quality OK');
         $this->tickets->close($t, $this->supervisor);
 
@@ -87,7 +90,8 @@ class TicketServiceTest extends TestCase
         $this->assertSame(
             [
                 'ticket.reported', 'ticket.triaged', 'ticket.assigned', 'ticket.awaiting_parts',
-                'ticket.work_resumed', 'ticket.repaired', 'ticket.verified', 'ticket.closed',
+                'ticket.work_resumed', 'ticket.repair_closeout_submitted', 'ticket.repaired',
+                'ticket.verified', 'ticket.closed',
             ],
             AuditEntry::query()->where('subject_type', Ticket::class)->where('subject_id', $t->id)
                 ->orderBy('sequence')->pluck('event_type')->all()
@@ -127,6 +131,9 @@ class TicketServiceTest extends TestCase
     public function test_every_action_is_accepted_only_from_its_valid_states(string $state, string $action, bool $allowed): void
     {
         $t = $this->ticketIn($state, $state === 'reported' || $state === 'triaged' ? null : $this->engineer->id);
+        if ($state === 'repaired') {
+            $this->recordCloseout($t, $this->engineer);
+        }
         $eventsBefore = TicketEvent::count();
 
         try {
@@ -136,7 +143,7 @@ class TicketServiceTest extends TestCase
                 'await_parts' => $this->tickets->awaitParts($t, $this->supervisor, 'parts'),
                 'await_vendor' => $this->tickets->awaitVendor($t, $this->supervisor, 'vendor'),
                 'resume_work' => $this->tickets->resumeWork($t, $this->supervisor),
-                'repaired' => $this->tickets->markRepaired($t, $this->supervisor),
+                'repaired' => $this->tickets->markRepaired($t, $this->supervisor, $this->closeoutChecklist()),
                 'verify_pass' => $this->tickets->verify($t, $this->supervisor, true),
                 'verify_fail' => $this->tickets->verify($t, $this->supervisor, false, 'Still faulty'),
                 'close' => $this->tickets->close($t, $this->supervisor),
@@ -155,6 +162,7 @@ class TicketServiceTest extends TestCase
     public function test_failed_verification_returns_to_assigned_and_keeps_history(): void
     {
         $t = $this->ticketIn('repaired', $this->engineer->id);
+        $this->recordCloseout($t, $this->engineer);
 
         $this->tickets->verify($t, $this->supervisor, false, 'Leakage current out of range');
 
@@ -167,6 +175,7 @@ class TicketServiceTest extends TestCase
     public function test_failed_verification_requires_a_reason(): void
     {
         $t = $this->ticketIn('repaired', $this->engineer->id);
+        $this->recordCloseout($t, $this->engineer);
         $this->expectException(TicketWorkflowException::class);
         $this->tickets->verify($t, $this->supervisor, false);
     }
@@ -174,10 +183,62 @@ class TicketServiceTest extends TestCase
     public function test_only_a_supervisor_can_verify_or_close(): void
     {
         $t = $this->ticketIn('repaired', $this->engineer->id);
+        $this->recordCloseout($t, $this->engineer);
         $this->assertThrows(fn () => $this->tickets->verify($t, $this->engineer, true), AuthorizationException::class);
 
         $v = $this->ticketIn('verified', $this->engineer->id);
         $this->assertThrows(fn () => $this->tickets->close($v, $this->engineer), AuthorizationException::class);
+    }
+
+    public function test_repair_closeout_requires_every_check_and_is_audited(): void
+    {
+        $ticket = $this->ticketIn('assigned', $this->engineer->id);
+        $incomplete = $this->closeoutChecklist();
+        $incomplete['safety_checks_passed'] = false;
+
+        $this->assertThrows(
+            fn () => $this->tickets->markRepaired($ticket, $this->engineer, $incomplete),
+            TicketWorkflowException::class
+        );
+        $this->assertSame('assigned', $ticket->fresh()->state);
+        $this->assertSame(0, TicketRepairCloseout::query()->count());
+
+        $this->tickets->markRepaired($ticket, $this->engineer, $this->closeoutChecklist(), 'Harness replaced');
+
+        $closeout = TicketRepairCloseout::query()->firstOrFail();
+        $this->assertSame($this->engineer->id, $closeout->repairer_id);
+        $this->assertSame($this->closeoutChecklist(), $closeout->checklist);
+        $audit = AuditEntry::query()->where('event_type', 'ticket.repair_closeout_submitted')->firstOrFail();
+        $this->assertSame($closeout->id, $audit->payload['repair_closeout_id']);
+        $this->assertTrue(app(AuditChainService::class)->verify()['valid']);
+        $this->assertThrows(fn () => $closeout->update(['notes' => 'edited']), LogicException::class);
+        $this->assertThrows(fn () => $closeout->delete(), LogicException::class);
+    }
+
+    public function test_repairer_cannot_verify_their_own_repair(): void
+    {
+        $ticket = $this->ticketIn('assigned', $this->engineer->id);
+        $this->tickets->markRepaired($ticket, $this->supervisor, $this->closeoutChecklist());
+
+        $this->assertThrows(
+            fn () => $this->tickets->verify($ticket, $this->supervisor, true),
+            TicketWorkflowException::class
+        );
+        $this->assertSame('repaired', $ticket->fresh()->state);
+
+        $this->tickets->verify($ticket, $this->otherSupervisor, true);
+        $this->assertSame('verified', $ticket->fresh()->state);
+    }
+
+    public function test_ticket_cannot_be_verified_without_a_repair_closeout(): void
+    {
+        $ticket = $this->ticketIn('repaired', $this->engineer->id);
+
+        $this->assertThrows(
+            fn () => $this->tickets->verify($ticket, $this->supervisor, true),
+            TicketWorkflowException::class
+        );
+        $this->assertSame('repaired', $ticket->fresh()->state);
     }
 
     public function test_closed_ticket_is_immutable_including_severity(): void
@@ -260,10 +321,10 @@ class TicketServiceTest extends TestCase
         $this->assertThrows(fn () => $this->tickets->assign($t, $this->engineer, $this->otherEngineer), TicketWorkflowException::class);
 
         $this->tickets->assign($t, $this->engineer, $this->engineer); // self-claim
-        $this->assertThrows(fn () => $this->tickets->markRepaired($t, $this->otherEngineer), TicketWorkflowException::class);
-        $this->assertThrows(fn () => $this->tickets->markRepaired($t, $this->reporter), AuthorizationException::class);
+        $this->assertThrows(fn () => $this->tickets->markRepaired($t, $this->otherEngineer, $this->closeoutChecklist()), TicketWorkflowException::class);
+        $this->assertThrows(fn () => $this->tickets->markRepaired($t, $this->reporter, $this->closeoutChecklist()), AuthorizationException::class);
 
-        $this->tickets->markRepaired($t, $this->engineer);
+        $this->tickets->markRepaired($t, $this->engineer, $this->closeoutChecklist());
         $this->assertSame('repaired', $t->fresh()->state);
     }
 
@@ -356,6 +417,20 @@ class TicketServiceTest extends TestCase
             'description' => "Fixture ticket in {$state}",
             'occurred_at' => now(),
             'recorded_at' => now(),
+        ]);
+    }
+
+    private function closeoutChecklist(): array
+    {
+        return array_fill_keys(array_keys(TicketRepairCloseout::REQUIRED_CHECKS), true);
+    }
+
+    private function recordCloseout(Ticket $ticket, User $repairer): TicketRepairCloseout
+    {
+        return $ticket->repairCloseouts()->create([
+            'repairer_id' => $repairer->id,
+            'checklist' => $this->closeoutChecklist(),
+            'submitted_at' => now(),
         ]);
     }
 }

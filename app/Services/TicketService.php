@@ -8,6 +8,7 @@ use App\Models\Asset;
 use App\Models\PartsRequisition;
 use App\Models\Ticket;
 use App\Models\TicketEvent;
+use App\Models\TicketRepairCloseout;
 use App\Models\User;
 use App\Support\LocksTickets;
 use App\Support\RetriesLockConflicts;
@@ -16,7 +17,7 @@ use App\Support\SeverityChange;
 use Illuminate\Support\Facades\DB;
 
 /**
- * F16: ticket workflow with severity and blocking rules (brief Section 6B).
+ * F16/F22: guarded ticket workflow, repair closeout, and independent verification.
  *
  * reported -> triaged -> assigned -> (awaiting_parts | awaiting_vendor) -> repaired -> verified -> closed
  *
@@ -187,12 +188,36 @@ class TicketService
             fn (Ticket $locked) => $this->assertNoOpenRequisitions($locked), ['awaiting_parts']);
     }
 
-    public function markRepaired(Ticket $ticket, User $actor, ?string $note = null): Ticket
+    public function markRepaired(Ticket $ticket, User $actor, array $checklist, ?string $note = null): Ticket
     {
-        return $this->workStep($ticket, $actor, 'repaired', 'repaired', $note);
+        Role::require($actor, 'update repair work', Role::ENGINEER, Role::SUPERVISOR);
+        $checklist = $this->validateRepairChecklist($checklist);
+
+        return $this->workStep(
+            $ticket,
+            $actor,
+            'repaired',
+            'repaired',
+            $note,
+            ['assigned'],
+            function (Ticket $locked) use ($actor, $checklist, $note) {
+                $closeout = $locked->repairCloseouts()->create([
+                    'repairer_id' => $actor->id,
+                    'checklist' => $checklist,
+                    'notes' => $note,
+                    'submitted_at' => now(),
+                ]);
+                $this->audit->append('ticket.repair_closeout_submitted', [
+                    'ticket_id' => $locked->id,
+                    'repair_closeout_id' => $closeout->id,
+                    'checklist' => $checklist,
+                    'notes' => $note,
+                ], $actor, $locked);
+            }
+        );
     }
 
-    /** Supervisor verification. A failure returns the ticket to assigned; history is kept. */
+    /** A different supervisor verifies the latest repair closeout; failure returns the ticket to assigned. */
     public function verify(Ticket $ticket, User $actor, bool $passed, ?string $note = null): Ticket
     {
         Role::require($actor, 'verify repairs', Role::SUPERVISOR);
@@ -200,9 +225,19 @@ class TicketService
             $this->requireText($note, 'A reason is required when verification fails.');
         }
 
+        $requireIndependentRepairer = function (Ticket $locked) use ($actor): void {
+            $closeout = $locked->repairCloseouts()->latest('id')->first();
+            if ($closeout === null) {
+                throw new TicketWorkflowException("Ticket #{$locked->id} cannot be verified without a repair closeout checklist.");
+            }
+            if ((int) $closeout->repairer_id === (int) $actor->id) {
+                throw new TicketWorkflowException('The repairer cannot verify their own repair.');
+            }
+        };
+
         return $passed
-            ? $this->move($ticket, $actor, 'verified', 'verified', $note)
-            : $this->move($ticket, $actor, 'assigned', 'verification_failed', $note, null, ['repaired']);
+            ? $this->move($ticket, $actor, 'verified', 'verified', $note, $requireIndependentRepairer, ['repaired'])
+            : $this->move($ticket, $actor, 'assigned', 'verification_failed', $note, $requireIndependentRepairer, ['repaired']);
     }
 
     public function close(Ticket $ticket, User $actor, ?string $note = null): Ticket
@@ -376,6 +411,22 @@ class TicketService
         if (blank($value)) {
             throw new TicketWorkflowException($message);
         }
+    }
+
+    private function validateRepairChecklist(array $checklist): array
+    {
+        $requiredChecks = array_keys(TicketRepairCloseout::REQUIRED_CHECKS);
+        if (array_diff($requiredChecks, array_keys($checklist)) || array_diff(array_keys($checklist), $requiredChecks)) {
+            throw new TicketWorkflowException('The repair closeout checklist must include every required check and no unknown checks.');
+        }
+
+        foreach ($requiredChecks as $check) {
+            if ($checklist[$check] !== true) {
+                throw new TicketWorkflowException('Every required repair closeout check must pass before marking the ticket repaired.');
+            }
+        }
+
+        return $checklist;
     }
 
     /** F20: work cannot restart while a requested part has not arrived or been cancelled. */
