@@ -9,6 +9,7 @@
     <style>[x-cloak] { display: none !important; }</style>
 </head>
 <body class="bg-slate-50 font-sans antialiased text-slate-800">
+    @php($unreadReminderCount = auth()->check() ? auth()->user()->reminders()->unread()->count() : 0)
     <div class="flex h-screen overflow-hidden">
         <!-- Sidebar -->
         <aside class="w-64 bg-slate-900 text-white flex-shrink-0 hidden md:flex flex-col">
@@ -34,6 +35,12 @@
                 <a href="{{ route('vendors.index') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('vendors.*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">Vendors</a>
                 <a href="{{ route('expected-equipment.index') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('expected-equipment.*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">Expected Equipment</a>
                 <a href="{{ route('custody-transfers.index') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('custody-transfers.*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">Custody Transfers</a>
+                <a href="{{ route('notifications.index') }}" class="flex items-center justify-between px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('notifications.*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">
+                    <span>Notifications</span>
+                    @if($unreadReminderCount > 0)
+                        <span class="rounded-full bg-rose-600 px-2 py-0.5 text-xs text-white">{{ $unreadReminderCount }}</span>
+                    @endif
+                </a>
             </nav>
 
             <div class="p-4 border-t border-slate-800 text-xs text-slate-400">
@@ -58,7 +65,6 @@
                     <div class="flex items-center gap-4">
                         <a href="{{ route('notifications.index') }}" class="text-sm font-medium text-teal-800 hover:underline">
                             Notifications
-                            @php($unreadReminderCount = auth()->user()->reminders()->unread()->count())
                             @if($unreadReminderCount > 0)
                                 <span class="ml-1 rounded-full bg-rose-600 px-2 py-0.5 text-xs text-white">{{ $unreadReminderCount }}</span>
                             @endif

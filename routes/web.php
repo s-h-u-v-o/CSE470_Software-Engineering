@@ -46,6 +46,8 @@ Route::middleware('auth')->group(function () {
     // --- Logout ---
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
     Route::get('/notifications', [ReminderController::class, 'index'])->name('notifications.index');
+    Route::post('/notifications/generate', [ReminderController::class, 'generate'])->name('notifications.generate');
+    Route::post('/notifications/read-all', [ReminderController::class, 'markAllRead'])->name('notifications.read-all');
     Route::post('/notifications/{reminder}/read', [ReminderController::class, 'markRead'])->name('notifications.read');
 
     // --- Asset Routes (F01, F03) ---

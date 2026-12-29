@@ -167,6 +167,80 @@ class ReminderNotificationTest extends TestCase
         $this->assertNull($otherReminder->fresh()->read_at);
     }
 
+    public function test_role_notifications_filter_and_mark_all_read_work(): void
+    {
+        $admin = $this->user(Role::ADMINISTRATOR);
+        $supervisor = $this->user(Role::SUPERVISOR);
+        $engineer = $this->user(Role::ENGINEER);
+        $storeKeeper = $this->user(Role::STORE_KEEPER);
+        $auditor = $this->user(Role::AUDITOR);
+        $operator = $this->user(Role::DEPARTMENT_USER);
+
+        $category = AssetCategory::create(['name' => 'X-Ray']);
+        $crated = Asset::create([
+            'asset_category_id' => $category->id,
+            'name' => 'X-Ray Crated',
+            'serial_number' => 'XR-CRATED-1',
+            'lifecycle_state' => 'received_crated',
+        ]);
+        \App\Models\WarrantyTerm::create([
+            'asset_id' => $crated->id,
+            'provider_name' => 'GE',
+            'term_type' => 'warranty',
+            'start_date' => now()->subMonth()->toDateString(),
+            'end_date' => now()->addDays(10)->toDateString(),
+        ]);
+        $commissioned = Asset::create([
+            'asset_category_id' => $category->id,
+            'name' => 'X-Ray Active',
+            'serial_number' => 'XR-ACTIVE-1',
+            'lifecycle_state' => 'commissioned',
+        ]);
+        Ticket::create([
+            'asset_id' => $commissioned->id,
+            'reported_by' => $operator->id,
+            'state' => 'reported',
+            'severity' => 'critical',
+            'description' => 'Display down',
+            'occurred_at' => now()->subHour(),
+            'recorded_at' => now()->subHour(),
+        ]);
+        $plan = app(PmService::class)->createPlan($commissioned, null, 'X-Ray PM', 30, now()->subDays(40));
+        app(PmDeferralService::class)->request($plan, $engineer, now()->addDays(10), 'Waiting for vendor service slot.');
+
+        $this->actingAs($admin)
+            ->post(route('notifications.generate'))
+            ->assertRedirect(route('notifications.index'))
+            ->assertSessionHas('success');
+
+        $this->assertGreaterThan(0, InAppReminder::where('user_id', $admin->id)->count());
+        $this->assertGreaterThan(0, InAppReminder::where('user_id', $supervisor->id)->count());
+        $this->assertGreaterThan(0, InAppReminder::where('user_id', $engineer->id)->count());
+        $this->assertGreaterThan(0, InAppReminder::where('user_id', $storeKeeper->id)->count());
+        $this->assertGreaterThan(0, InAppReminder::where('user_id', $operator->id)->count());
+
+        // Deduplicated on repeat run
+        $this->actingAs($auditor)->post(route('notifications.generate'));
+        $before = InAppReminder::count();
+        $this->actingAs($admin)->post(route('notifications.generate'));
+        $this->assertSame($before, InAppReminder::count());
+
+        // Relative URLs work regardless of APP_URL
+        $first = InAppReminder::where('user_id', $operator->id)->firstOrFail();
+        $this->assertStringStartsWith('/', $first->url);
+
+        // Unread filter + mark all read only affects the current user
+        $otherUnreadBefore = InAppReminder::where('user_id', $supervisor->id)->whereNull('read_at')->count();
+        $this->actingAs($admin)
+            ->get(route('notifications.index', ['status' => 'unread']))
+            ->assertOk()
+            ->assertSee('Mark all read');
+
+        $this->actingAs($admin)->post(route('notifications.read-all'))->assertRedirect();
+        $this->assertSame(0, InAppReminder::where('user_id', $admin->id)->whereNull('read_at')->count());
+        $this->assertSame($otherUnreadBefore, InAppReminder::where('user_id', $supervisor->id)->whereNull('read_at')->count());
+    }
+
     private function user(string $role): User
     {
         $user = User::factory()->create();
