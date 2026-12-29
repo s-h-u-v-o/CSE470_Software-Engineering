@@ -207,6 +207,25 @@ class PmDeferralService
             ->first();
     }
 
+    /**
+     * The latest approved deferral for the plan's current stored due date,
+     * including one whose revised date has already passed.
+     */
+    private function latestApprovedFor(PmPlan $plan): ?PmDeferral
+    {
+        if ($plan->next_due_at === null) {
+            return null;
+        }
+
+        return $plan->deferrals()
+            ->where('status', PmDeferral::STATUS_APPROVED)
+            ->whereNotNull('approved_revised_due_at')
+            ->where('original_due_at', $plan->next_due_at)
+            ->orderByDesc('decided_at')
+            ->orderByDesc('id')
+            ->first();
+    }
+
     public function pendingFor(PmPlan $plan): ?PmDeferral
     {
         return $plan->deferrals()
@@ -241,6 +260,7 @@ class PmDeferralService
     {
         $at = $at === null ? now() : Carbon::instance($at);
         $active = $this->activeFor($plan, $at);
+        $latestApproved = $active ?? $this->latestApprovedFor($plan);
         $pending = $this->pendingFor($plan);
         $latest = $this->latestFor($plan);
 
@@ -265,15 +285,15 @@ class PmDeferralService
             'active' => $active,
             'pending' => $pending,
             'latest' => $latest,
-            'effective_due_at' => $active?->approved_revised_due_at?->copy() ?? $plan->next_due_at?->copy(),
+            'effective_due_at' => $latestApproved?->approved_revised_due_at?->copy() ?? $plan->next_due_at?->copy(),
             'can_request' => $canRequest,
             'request_block_reason' => $blockReason,
         ];
     }
 
     /**
-     * The first failed or expired calibration/safety record that blocks a
-     * deferral for the plan's asset, or for any asset in the plan's category.
+     * The first failed, expired or undated calibration/safety record that
+     * blocks a deferral for the plan's asset or any asset in its category.
      *
      * @return array{asset: Asset, record: CalibrationRecord, reason: string}|null
      */

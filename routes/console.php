@@ -9,3 +9,6 @@ Artisan::command('inspire', function () {
 
 // F19: escalate breached ticket SLA clocks.
 Illuminate\Support\Facades\Schedule::command('tickets:escalate')->everyMinute()->withoutOverlapping();
+
+// F27: generate deduplicated in-app reminders for due PM and breached SLA clocks.
+Illuminate\Support\Facades\Schedule::command('reminders:generate')->everyFifteenMinutes()->withoutOverlapping();

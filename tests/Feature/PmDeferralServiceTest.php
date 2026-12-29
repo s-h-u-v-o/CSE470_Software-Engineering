@@ -289,7 +289,9 @@ class PmDeferralServiceTest extends TestCase
         Carbon::setTestNow(Carbon::parse('2026-12-28 10:00:00'));
 
         $this->assertNull($this->service->activeFor($plan->refresh()));
-        $this->assertSame('expired', $this->service->summaryFor($plan)['state']);
+        $summary = $this->service->summaryFor($plan);
+        $this->assertSame('expired', $summary['state']);
+        $this->assertTrue($summary['effective_due_at']->equalTo($approved->approved_revised_due_at));
     }
 
     // ---- calibration/safety guard ---------------------------------------

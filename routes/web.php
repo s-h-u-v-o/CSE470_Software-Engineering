@@ -18,6 +18,7 @@ use App\Http\Controllers\PartsRequisitionController;
 use App\Http\Controllers\ReadinessController;
 use App\Http\Controllers\ReceivingController;
 use App\Http\Controllers\ReportController;
+use App\Http\Controllers\ReminderController;
 use App\Http\Controllers\TicketController;
 use App\Http\Controllers\VendorController;
 
@@ -44,6 +45,8 @@ Route::middleware('auth')->group(function () {
 
     // --- Logout ---
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
+    Route::get('/notifications', [ReminderController::class, 'index'])->name('notifications.index');
+    Route::post('/notifications/{reminder}/read', [ReminderController::class, 'markRead'])->name('notifications.read');
 
     // --- Asset Routes (F01, F03) ---
     Route::get('/assets', [AssetController::class, 'index'])->name('assets.index');
