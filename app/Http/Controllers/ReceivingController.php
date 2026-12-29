@@ -3,16 +3,22 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
-use Illuminate\Http\Request;
 use App\Services\ReceivingService;
+use App\Support\Role;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Http\Request;
 
 class ReceivingController extends Controller
 {
     /**
      * Show the form for receiving a new asset.
      */
-    public function create()
+    public function create(Request $request)
     {
+        $actor = $request->user();
+        abort_unless($actor instanceof User, 403, 'Authentication required.');
+        Role::require($actor, 'open asset receiving', Role::STORE_KEEPER);
+
         return view('receiving.create');
     }
 
@@ -23,6 +29,7 @@ class ReceivingController extends Controller
     {
         $actor = $request->user();
         abort_unless($actor instanceof User, 403, 'Authentication required.');
+        Role::require($actor, 'record asset receiving', Role::STORE_KEEPER);
 
         // 1. Validate the request
         $data = $request->validate([
@@ -38,11 +45,13 @@ class ReceivingController extends Controller
 
         try {
             // 2. Call the service to handle business logic (duplicate check, transaction)
-            $service->receiveAsset($data, (int) $actor->getKey());
+            $service->receiveAsset($data, $actor);
             
             // 3. Redirect with success message
             return redirect()->route('assets.index')->with('success', 'Asset received successfully!');
             
+        } catch (AuthorizationException $e) {
+            throw $e;
         } catch (\Exception $e) {
             // 4. Handle expected errors (like duplicate serial number)
             return back()->withErrors(['serial_number' => $e->getMessage()])->withInput();

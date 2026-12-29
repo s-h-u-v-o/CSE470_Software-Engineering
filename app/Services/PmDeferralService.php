@@ -301,6 +301,9 @@ class PmDeferralService
                 if ($record->isFailed()) {
                     return ['asset' => $asset, 'record' => $record, 'reason' => 'failed'];
                 }
+                if ($record->valid_until === null) {
+                    return ['asset' => $asset, 'record' => $record, 'reason' => 'missing_validity'];
+                }
                 if ($record->isExpiredAt($at)) {
                     return ['asset' => $asset, 'record' => $record, 'reason' => 'expired'];
                 }
@@ -316,9 +319,11 @@ class PmDeferralService
     public function blockingMessage(array $block): string
     {
         $record = $block['record'];
-        $when = $block['reason'] === 'expired'
-            ? 'expired on '.$record->valid_until->format('M d, Y')
-            : 'failed on '.$record->checked_at->format('M d, Y');
+        $when = match ($block['reason']) {
+            'expired' => 'expired on '.$record->valid_until->format('M d, Y'),
+            'missing_validity' => 'has no validity end date',
+            default => 'failed on '.$record->checked_at->format('M d, Y'),
+        };
 
         return sprintf(
             'Approval blocked: asset "%s" has a %s record that %s. A deferral cannot override a blocking calibration or safety condition.',

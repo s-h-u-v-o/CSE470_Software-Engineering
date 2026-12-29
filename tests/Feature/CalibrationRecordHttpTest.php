@@ -8,10 +8,12 @@ use App\Models\AuditEntry;
 use App\Models\CalibrationRecord;
 use App\Models\User;
 use App\Services\AuditChainService;
+use App\Services\CalibrationService;
 use App\Support\Role;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 class CalibrationRecordHttpTest extends TestCase
@@ -104,6 +106,38 @@ class CalibrationRecordHttpTest extends TestCase
         $this->assertSame('missing', $record->certificateVerification()['status']);
     }
 
+    public function test_new_calibration_records_require_a_validity_end_date(): void
+    {
+        $payload = $this->recordPayload();
+        unset($payload['valid_until']);
+
+        $this->actingAs($this->engineer)
+            ->post(route('calibration-records.store', $this->asset), $payload)
+            ->assertSessionHasErrors('valid_until');
+
+        $this->assertSame(0, CalibrationRecord::query()->count());
+        $this->assertSame(0, AuditEntry::query()->count());
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_calibration_service_rejects_missing_validity_before_storing_certificate(): void
+    {
+        $payload = $this->recordPayload();
+        $certificate = $payload['certificate'];
+        unset($payload['certificate'], $payload['valid_until']);
+
+        try {
+            app(CalibrationService::class)->record($this->asset, $this->engineer, $payload, $certificate);
+            $this->fail('Expected missing calibration validity to be rejected.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('valid_until', $exception->errors());
+        }
+
+        $this->assertSame(0, CalibrationRecord::query()->count());
+        $this->assertSame(0, AuditEntry::query()->count());
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
     public function test_only_engineers_and_supervisors_can_create_calibration_records(): void
     {
         $departmentUser = $this->user(Role::DEPARTMENT_USER);
@@ -111,6 +145,41 @@ class CalibrationRecordHttpTest extends TestCase
         $this->actingAs($departmentUser)
             ->post(route('calibration-records.store', $this->asset), [])
             ->assertForbidden();
+    }
+
+    public function test_future_check_dates_are_rejected_without_persisting_or_storing_the_certificate(): void
+    {
+        $payload = $this->recordPayload();
+        $payload['checked_at'] = now()->addDay()->format('Y-m-d\TH:i');
+        $payload['valid_until'] = now()->addDays(2)->format('Y-m-d\TH:i');
+
+        $this->actingAs($this->engineer)
+            ->post(route('calibration-records.store', $this->asset), $payload)
+            ->assertSessionHasErrors('checked_at');
+
+        $this->assertSame(0, CalibrationRecord::query()->count());
+        $this->assertSame(0, AuditEntry::query()->count());
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_calibration_service_rejects_future_check_dates_before_storing_the_certificate(): void
+    {
+        $payload = $this->recordPayload();
+        $certificate = $payload['certificate'];
+        unset($payload['certificate']);
+        $payload['checked_at'] = now()->addDay()->format('Y-m-d\TH:i');
+        $payload['valid_until'] = now()->addDays(2)->format('Y-m-d\TH:i');
+
+        try {
+            app(CalibrationService::class)->record($this->asset, $this->engineer, $payload, $certificate);
+            $this->fail('Expected future-dated calibration data to be rejected.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('checked_at', $exception->errors());
+        }
+
+        $this->assertSame(0, CalibrationRecord::query()->count());
+        $this->assertSame(0, AuditEntry::query()->count());
+        $this->assertSame([], Storage::disk('local')->allFiles());
     }
 
     private function storeRecord(): CalibrationRecord

@@ -22,7 +22,9 @@
                 <a href="{{ route('pm.plans') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('pm.plans*', 'pm.deferrals*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">PM Plans</a>
                 <a href="{{ route('pm.bookings') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('pm.bookings*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">PM Bookings</a>
                 <a href="{{ route('tickets.index') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('tickets.*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">Maintenance Tickets</a>
-                <a href="{{ route('receiving.create') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('receiving.*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">Receive Equipment</a>
+                @if(auth()->check() && \App\Support\Role::is(auth()->user(), \App\Support\Role::STORE_KEEPER))
+                    <a href="{{ route('receiving.create') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('receiving.*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">Receive Equipment</a>
+                @endif
                 <a href="{{ route('operators.index') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('operators.*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">Staffing & Roster</a>
                 <a href="{{ route('findings.index') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('findings.*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">Gap Findings</a>
                 <a href="{{ route('audit.index') }}" class="block px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 {{ request()->routeIs('audit.*') ? 'bg-slate-800 text-teal-400' : 'text-slate-300' }}">Audit Trail</a>

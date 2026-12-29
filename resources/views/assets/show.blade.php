@@ -94,8 +94,8 @@
                         <label class="text-sm">Checked at
                             <input type="datetime-local" name="checked_at" value="{{ old('checked_at') }}" required class="mt-1 w-full rounded border p-2">
                         </label>
-                        <label class="text-sm">Valid until (optional)
-                            <input type="datetime-local" name="valid_until" value="{{ old('valid_until') }}" class="mt-1 w-full rounded border p-2">
+                        <label class="text-sm">Valid until
+                            <input type="datetime-local" name="valid_until" value="{{ old('valid_until') }}" required class="mt-1 w-full rounded border p-2">
                         </label>
                     </div>
                     <div class="mt-4" x-data="{ readings: [{ name: '', value: '', unit: '' }] }">
@@ -128,23 +128,27 @@
             @forelse($readiness['active_holds'] as $hold)
                 <div class="flex justify-between items-center border-b py-2">
                     <span>{{ str_replace('_', ' ', $hold->type) }}: {{ $hold->reason }}</span>
-                    <form action="{{ route('assets.holds.release', [$asset, $hold]) }}" method="POST">
-                        @csrf
-                        <button class="text-blue-700 underline">Release hold</button>
-                    </form>
+                    @if(\App\Support\Role::is(auth()->user(), \App\Support\Role::SUPERVISOR))
+                        <form action="{{ route('assets.holds.release', [$asset, $hold]) }}" method="POST">
+                            @csrf
+                            <button class="text-blue-700 underline">Release hold</button>
+                        </form>
+                    @endif
                 </div>
             @empty
                 <p class="text-gray-500 mb-3">No active holds.</p>
             @endforelse
-            <form action="{{ route('assets.holds.create', $asset) }}" method="POST" class="mt-4 flex flex-wrap gap-2">
-                @csrf
-                <select name="type" class="border rounded p-2" required>
-                    <option value="quarantine">Quarantine</option>
-                    <option value="out_of_service">Out of service</option>
-                </select>
-                <input name="reason" class="border rounded p-2 flex-1" placeholder="Reason for hold" required>
-                <button class="bg-red-600 text-white px-4 py-2 rounded">Activate hold</button>
-            </form>
+            @if(\App\Support\Role::is(auth()->user(), \App\Support\Role::SUPERVISOR))
+                <form action="{{ route('assets.holds.create', $asset) }}" method="POST" class="mt-4 flex flex-wrap gap-2">
+                    @csrf
+                    <select name="type" class="border rounded p-2" required>
+                        <option value="quarantine">Quarantine</option>
+                        <option value="out_of_service">Out of service</option>
+                    </select>
+                    <input name="reason" class="border rounded p-2 flex-1" placeholder="Reason for hold" required>
+                    <button class="bg-red-600 text-white px-4 py-2 rounded">Activate hold</button>
+                </form>
+            @endif
         </section>
 
         <section class="bg-white shadow rounded p-4 mb-6">
@@ -170,29 +174,33 @@
             @forelse($activeDowntimes as $event)
                 <div class="flex justify-between items-center border-t py-2">
                     <span>Open {{ $event->cause_type }} interval · {{ $event->reason }} · started {{ $event->occurred_at->format('Y-m-d H:i') }}</span>
-                    <form action="{{ route('assets.downtime.end', [$asset, $event]) }}" method="POST">
-                        @csrf
-                        <button class="text-blue-700 underline">End interval</button>
-                    </form>
+                    @if(\App\Support\Role::is(auth()->user(), \App\Support\Role::ENGINEER, \App\Support\Role::SUPERVISOR))
+                        <form action="{{ route('assets.downtime.end', [$asset, $event]) }}" method="POST">
+                            @csrf
+                            <button class="text-blue-700 underline">End interval</button>
+                        </form>
+                    @endif
                 </div>
             @empty
             @endforelse
 
-            <form action="{{ route('assets.downtime.start', $asset) }}" method="POST" class="mt-4 flex flex-wrap gap-2">
-                @csrf
-                <select name="cause_type" class="border rounded p-2" required>
-                    <option value="unplanned">Unplanned</option>
-                    <option value="planned">Planned</option>
-                </select>
-                <select name="ticket_id" class="border rounded p-2">
-                    <option value="">No linked ticket</option>
-                    @foreach($asset->tickets as $ticket)
-                        <option value="{{ $ticket->id }}">Ticket #{{ $ticket->id }} · {{ $ticket->severity ?? 'unclassified' }}</option>
-                    @endforeach
-                </select>
-                <input name="reason" class="border rounded p-2 flex-1" placeholder="Downtime cause" required>
-                <button class="bg-blue-600 text-white px-4 py-2 rounded">Start interval</button>
-            </form>
+            @if(\App\Support\Role::is(auth()->user(), \App\Support\Role::ENGINEER, \App\Support\Role::SUPERVISOR))
+                <form action="{{ route('assets.downtime.start', $asset) }}" method="POST" class="mt-4 flex flex-wrap gap-2">
+                    @csrf
+                    <select name="cause_type" class="border rounded p-2" required>
+                        <option value="unplanned">Unplanned</option>
+                        <option value="planned">Planned</option>
+                    </select>
+                    <select name="ticket_id" class="border rounded p-2">
+                        <option value="">No linked ticket</option>
+                        @foreach($asset->tickets as $ticket)
+                            <option value="{{ $ticket->id }}">Ticket #{{ $ticket->id }} · {{ $ticket->severity ?? 'unclassified' }}</option>
+                        @endforeach
+                    </select>
+                    <input name="reason" class="border rounded p-2 flex-1" placeholder="Downtime cause" required>
+                    <button class="bg-blue-600 text-white px-4 py-2 rounded">Start interval</button>
+                </form>
+            @endif
         </section>
 
         <!-- List existing items -->
@@ -213,12 +221,14 @@
                                 <span class="text-red-600 font-bold">PENDING</span>
                             @endif
                             
-                            <form action="{{ route('assets.checklist.toggle', [$asset, $item]) }}" method="POST">
-                                @csrf
-                                <button class="text-sm underline {{ $item->is_passed ? 'text-red-500' : 'text-green-500' }}">
-                                    Mark as {{ $item->is_passed ? 'Pending' : 'Passed' }}
-                                </button>
-                            </form>
+                            @if(\App\Support\Role::is(auth()->user(), \App\Support\Role::ENGINEER, \App\Support\Role::SUPERVISOR))
+                                <form action="{{ route('assets.checklist.toggle', [$asset, $item]) }}" method="POST">
+                                    @csrf
+                                    <button class="text-sm underline {{ $item->is_passed ? 'text-red-500' : 'text-green-500' }}">
+                                        Mark as {{ $item->is_passed ? 'Pending' : 'Passed' }}
+                                    </button>
+                                </form>
+                            @endif
                         </div>
                     </li>
                 @empty
@@ -230,15 +240,17 @@
         <!-- Add new item form -->
         <div class="bg-white shadow rounded p-4">
             <h2 class="text-lg font-bold mb-4">Add Checklist Item</h2>
-            <form action="{{ route('assets.checklist.add', $asset) }}" method="POST" class="flex items-center space-x-4">
-                @csrf
-                <input type="text" name="item_name" placeholder="e.g. Electrical Safety Test" class="border p-2 rounded w-full" required>
-                <label class="flex items-center space-x-2">
-                    <input type="checkbox" name="is_mandatory" value="1" checked class="form-checkbox">
-                    <span>Mandatory</span>
-                </label>
-                <button type="submit" class="bg-blue-500 text-white px-4 py-2 rounded">Add</button>
-            </form>
+            @if(\App\Support\Role::is(auth()->user(), \App\Support\Role::ENGINEER, \App\Support\Role::SUPERVISOR))
+                <form action="{{ route('assets.checklist.add', $asset) }}" method="POST" class="flex items-center space-x-4">
+                    @csrf
+                    <input type="text" name="item_name" placeholder="e.g. Electrical Safety Test" class="border p-2 rounded w-full" required>
+                    <label class="flex items-center space-x-2">
+                        <input type="checkbox" name="is_mandatory" value="1" checked class="form-checkbox">
+                        <span>Mandatory</span>
+                    </label>
+                    <button type="submit" class="bg-blue-500 text-white px-4 py-2 rounded">Add</button>
+                </form>
+            @endif
         </div>
     </div>
 </body>
