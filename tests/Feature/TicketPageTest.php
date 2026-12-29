@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Asset;
 use App\Models\AssetCategory;
 use App\Models\Ticket;
+use App\Models\TicketRepairCloseout;
 use App\Models\User;
 use App\Services\TicketService;
 use App\Support\Role;
@@ -42,6 +43,8 @@ class TicketPageTest extends TestCase
         $this->post(route('tickets.assign', $ticket), ['engineer_id' => $this->engineer->id])->assertSessionHas('success');
 
         $this->page($this->engineer, $ticket)->assertSee('Mark repaired')->assertSee('Wait for vendor');
+        $this->page($this->engineer, $ticket)->assertSee('Repair closeout checklist')
+            ->assertSee('Applicable safety checks passed');
         $this->step($ticket, 'await_vendor', 'Vendor visit booked');
         $this->page($this->supervisor, $ticket)->assertSee('Pause SLA clock');
         $this->post(route('tickets.sla.pause', $ticket), ['reason_code' => 'vendor_visit_pending'])->assertSessionHas('success');
@@ -52,7 +55,8 @@ class TicketPageTest extends TestCase
         $this->page($this->engineer, $ticket)->assertSee('Resume work');
         $this->step($ticket, 'resume_work');
         $this->step($ticket, 'repaired', 'Board replaced');
-        $this->page($this->supervisor, $ticket)->assertSee('Verify: repair passed');
+        $this->page($this->supervisor, $ticket)->assertSee('Verify: repair passed')
+            ->assertSee('Repair closeout history')->assertSee($this->engineer->name);
         $this->step($ticket, 'verify_fail', 'Still noisy');
         $this->assertSame('assigned', $ticket->fresh()->state);
         $this->step($ticket, 'repaired');
@@ -75,11 +79,27 @@ class TicketPageTest extends TestCase
 
         $other = User::factory()->create(['role' => Role::ENGINEER]);
         $this->page($other, $ticket)->assertDontSee('Mark repaired');
-        $this->post(route('tickets.transition', $ticket), ['action' => 'repaired'])->assertSessionHas('error');
+        $this->post(route('tickets.transition', $ticket), [
+            'action' => 'repaired',
+            'checklist' => array_fill_keys(array_keys(TicketRepairCloseout::REQUIRED_CHECKS), '1'),
+        ])->assertSessionHas('error');
         $this->actingAs($this->reporter)->post(route('tickets.transition', $ticket), ['action' => 'close'])->assertSessionHas('error');
         $this->actingAs($this->engineer)->post(route('tickets.sla.pause', $ticket), ['reason_code' => 'parts_on_order'])->assertSessionHas('error');
         $this->post(route('tickets.transition', $ticket), ['action' => 'await_vendor'])->assertSessionHas('error');
         $this->post(route('tickets.transition', $ticket), ['action' => 'delete'])->assertSessionHasErrors('action');
+        $this->assertSame('assigned', $ticket->fresh()->state);
+    }
+
+    public function test_repair_closeout_checklist_is_required_by_the_http_workflow(): void
+    {
+        $ticket = $this->reported();
+        app(TicketService::class)->triage($ticket, $this->engineer, 'major');
+        app(TicketService::class)->claim($ticket, $this->engineer);
+
+        $this->actingAs($this->engineer)
+            ->post(route('tickets.transition', $ticket), ['action' => 'repaired'])
+            ->assertSessionHasErrors('checklist.repair_completed');
+
         $this->assertSame('assigned', $ticket->fresh()->state);
     }
 
@@ -112,6 +132,10 @@ class TicketPageTest extends TestCase
 
     private function step(Ticket $ticket, string $action, ?string $reason = null): void
     {
-        $this->post(route('tickets.transition', $ticket), ['action' => $action, 'reason' => $reason])->assertSessionHas('success');
+        $data = ['action' => $action, 'reason' => $reason];
+        if ($action === 'repaired') {
+            $data['checklist'] = array_fill_keys(array_keys(TicketRepairCloseout::REQUIRED_CHECKS), '1');
+        }
+        $this->post(route('tickets.transition', $ticket), $data)->assertSessionHas('success');
     }
 }

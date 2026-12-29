@@ -6,6 +6,7 @@ use App\Models\Asset;
 use App\Models\AssetCategory;
 use App\Models\StatusEvent;
 use App\Models\Ticket;
+use App\Models\TicketRepairCloseout;
 use App\Models\User;
 use App\Services\AuditChainService;
 use App\Services\DowntimeLedger;
@@ -52,10 +53,10 @@ class TicketDowntimeTest extends TestCase
         $this->tickets->claim($ticket, $this->engineer);
         $this->assertSame(60, $this->unplanned(), 'still running');
         $this->at('10:00');
-        $this->tickets->markRepaired($ticket, $this->engineer);
+        $this->tickets->markRepaired($ticket, $this->engineer, $this->closeoutChecklist());
         $this->tickets->verify($ticket, $this->supervisor, false, 'Still faulty');
         $this->at('10:30');
-        $this->tickets->markRepaired($ticket, $this->engineer);
+        $this->tickets->markRepaired($ticket, $this->engineer, $this->closeoutChecklist());
         $this->tickets->verify($ticket, $this->supervisor, true);
         $this->at('12:00');
         $this->tickets->close($ticket, $this->supervisor);
@@ -109,6 +110,11 @@ class TicketDowntimeTest extends TestCase
     private function report(string $severity): Ticket
     {
         return $this->tickets->report($this->asset, $this->engineer, 'Fault', $severity);
+    }
+
+    private function closeoutChecklist(): array
+    {
+        return array_fill_keys(array_keys(TicketRepairCloseout::REQUIRED_CHECKS), true);
     }
 
     private function at(string $time): void

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Controllers\Concerns\HandlesDomainActions;
 use App\Models\Asset;
 use App\Models\Ticket;
+use App\Models\TicketRepairCloseout;
 use App\Models\User;
 use App\Services\SlaEngine;
 use App\Services\TicketActions;
@@ -48,7 +49,10 @@ class TicketController extends Controller
 
     public function show(Request $request, Ticket $ticket, SlaEngine $slaEngine, TicketService $service, TicketActions $actions)
     {
-        $ticket->load(['asset', 'reporter', 'assignee', 'events.actor', 'slaPauses.pausedBy', 'slaPauses.resumedBy']);
+        $ticket->load([
+            'asset', 'reporter', 'assignee', 'events.actor',
+            'slaPauses.pausedBy', 'slaPauses.resumedBy', 'repairCloseouts.repairer',
+        ]);
         $sla = $slaEngine->evaluate($ticket);
 
         return view('tickets.show', [
@@ -58,6 +62,7 @@ class TicketController extends Controller
             'blocks' => $service->blocksReadiness($ticket),
             'engineers' => User::where('role', Role::ENGINEER)->orderBy('name')->get(),
             'pauseReasons' => SlaEngine::PAUSE_REASONS,
+            'closeoutChecks' => TicketRepairCloseout::REQUIRED_CHECKS,
         ]);
     }
 
@@ -78,6 +83,11 @@ class TicketController extends Controller
         $data = $request->validate([
             'action' => 'required|in:await_parts,await_vendor,resume_work,repaired,verify_pass,verify_fail,close',
             'reason' => 'nullable|string|max:2000',
+            'checklist' => 'exclude_unless:action,repaired|required|array:repair_completed,functional_test_passed,safety_checks_passed,work_area_restored',
+            'checklist.repair_completed' => 'exclude_unless:action,repaired|required|accepted',
+            'checklist.functional_test_passed' => 'exclude_unless:action,repaired|required|accepted',
+            'checklist.safety_checks_passed' => 'exclude_unless:action,repaired|required|accepted',
+            'checklist.work_area_restored' => 'exclude_unless:action,repaired|required|accepted',
         ]);
         $reason = $data['reason'] ?? null;
 
@@ -87,7 +97,12 @@ class TicketController extends Controller
                 'await_parts' => $service->awaitParts($ticket, $actor, (string) $reason),
                 'await_vendor' => $service->awaitVendor($ticket, $actor, (string) $reason),
                 'resume_work' => $service->resumeWork($ticket, $actor, $reason),
-                'repaired' => $service->markRepaired($ticket, $actor, $reason),
+                'repaired' => $service->markRepaired(
+                    $ticket,
+                    $actor,
+                    array_fill_keys(array_keys(TicketRepairCloseout::REQUIRED_CHECKS), true),
+                    $reason
+                ),
                 'verify_pass' => $service->verify($ticket, $actor, true, $reason),
                 'verify_fail' => $service->verify($ticket, $actor, false, $reason),
                 'close' => $service->close($ticket, $actor, $reason),

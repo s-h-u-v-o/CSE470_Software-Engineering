@@ -33,6 +33,14 @@ class ReminderNotificationTest extends TestCase
         parent::tearDown();
     }
 
+    public function test_sweep_accepts_a_carbon_interface_clock_override(): void
+    {
+        $this->assertSame(
+            0,
+            app(ReminderService::class)->sweep(Carbon::parse('2026-12-29 12:00:00'))
+        );
+    }
+
     public function test_pm_due_reminders_use_the_existing_window_and_are_deduplicated(): void
     {
         $engineer = $this->user(Role::ENGINEER);

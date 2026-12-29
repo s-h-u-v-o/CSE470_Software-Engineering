@@ -9,6 +9,7 @@ use App\Models\AssetCategory;
 use App\Models\SlaPause;
 use App\Models\SlaPolicy;
 use App\Models\Ticket;
+use App\Models\TicketRepairCloseout;
 use App\Models\User;
 use App\Services\SlaEngine;
 use App\Services\TicketService;
@@ -272,10 +273,10 @@ class SlaEngineTest extends TestCase
                 'work' => $this->tickets->resumeWork($ticket, $this->engineer, 'Ready to continue'),
                 'pause' => $this->sla->pause($ticket, $this->supervisor, 'parts_on_order'),
                 'resume' => $this->sla->resume($ticket, $this->supervisor),
-                'repaired' => $this->tickets->markRepaired($ticket, $this->engineer),
+                'repaired' => $this->tickets->markRepaired($ticket, $this->engineer, $this->closeoutChecklist()),
                 'fail' => $this->tickets->verify($ticket, $this->supervisor, false, 'Retest failed'),
                 'verify' => $this->tickets->verify($ticket, $this->supervisor, true),
-                'verify_via_repair' => [$this->tickets->markRepaired($ticket, $this->engineer), $this->tickets->verify($ticket, $this->supervisor, true)],
+                'verify_via_repair' => [$this->tickets->markRepaired($ticket, $this->engineer, $this->closeoutChecklist()), $this->tickets->verify($ticket, $this->supervisor, true)],
                 'reclassify' => $this->tickets->reclassify($ticket, $this->supervisor, $arg, 'Reassessed'),
             };
         }
@@ -295,5 +296,10 @@ class SlaEngineTest extends TestCase
         $user->save();
 
         return $user;
+    }
+
+    private function closeoutChecklist(): array
+    {
+        return array_fill_keys(array_keys(TicketRepairCloseout::REQUIRED_CHECKS), true);
     }
 }

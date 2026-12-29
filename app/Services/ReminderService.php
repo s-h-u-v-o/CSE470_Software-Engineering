@@ -8,8 +8,8 @@ use App\Models\Ticket;
 use App\Models\TicketEscalation;
 use App\Models\User;
 use App\Support\Role;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\CarbonInterface;
 use Illuminate\Support\Collection;
 
 class ReminderService
